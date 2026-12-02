@@ -2,11 +2,20 @@
 
 #pragma once
 
+// Plain C as well as C++, so Swift can import it through a bridging header (iOS host app).
+#ifdef __cplusplus
+#define VPINBALL_EXTERN_C extern "C"
+#else
+#include <stdbool.h>
+#include <stdint.h>
+#define VPINBALL_EXTERN_C extern
+#endif
+
 #ifdef _MSC_VER
-#define VPINBALLAPI extern "C" __declspec(dllexport)
+#define VPINBALLAPI VPINBALL_EXTERN_C __declspec(dllexport)
 #define VPINBALLCALLBACK __stdcall
 #else
-#define VPINBALLAPI extern "C" __attribute__((visibility("default")))
+#define VPINBALLAPI VPINBALL_EXTERN_C __attribute__((visibility("default")))
 #define VPINBALLCALLBACK
 #endif
 
@@ -86,6 +95,15 @@ VPINBALLAPI int VPinballLoadValueBool(const char* pSectionName, const char* pKey
 VPINBALLAPI void VPinballSaveValueBool(const char* pSectionName, const char* pKey, int value);
 VPINBALLAPI VPINBALL_STATUS VPinballResetIni();
 VPINBALLAPI VPINBALL_STATUS VPinballResetTableIni();
+
+// Paths (defined in VPinballLib.cpp). Set before VPinballInit, as the Android host does.
+// Internal: the host's private folder with the bundled assets/, scripts/ and plugins/;
+// also where VPinballX.ini, vpinball.log and user/ go. Web library / advanced: the two roots
+// the web server's file browser can show (the user's library, and the internal folder).
+
+VPINBALLAPI void VPinballSetInternalPath(const char* path);
+VPINBALLAPI void VPinballSetWebLibraryPath(const char* path);
+VPINBALLAPI void VPinballSetWebAdvancedPath(const char* path);
 
 // Web Server
 

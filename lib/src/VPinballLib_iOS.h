@@ -8,6 +8,10 @@ extern "C" {
 
 void VPinball_SetIOSStartupHandler(void (*handler)(void* window));
 
+// Starts SDL inside a host app that owns the app lifecycle. Call once, on the main thread,
+// after setting the startup handler. Returns 0 on success.
+int VPinball_IOSStart(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -25,7 +25,9 @@
 WINE_DEFAULT_DEBUG_CHANNEL(vbscript);
 
 #ifdef __STANDALONE__
+#ifdef __ANDROID__
 #include <android/log.h>
+#endif
 /* DIAGNOSTIC (VBScript crash-hunt on Android). OFF by default to keep the logcat
    clean; set VBS_ANDROID_DBG_LOG to 1 (or build with -DVBS_ANDROID_DBG_LOG=1) and
    rebuild to re-enable. Covers two leftover crash-hunt traces:

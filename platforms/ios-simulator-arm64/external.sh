@@ -4,6 +4,9 @@ set -e
 
 source ./platforms/config.sh
 
+# Repo root captured before any cd (used for external/downloads/ below).
+REPO_ROOT="$(pwd)"
+
 echo "Building external libraries..."
 echo "  SDL_SHA: ${SDL_SHA}"
 echo "  SDL_IMAGE_SHA: ${SDL_IMAGE_SHA}"
@@ -154,7 +157,13 @@ if [ "${BGFX_EXPECTED_SHA}" != "${BGFX_FOUND_SHA}" ]; then
 
    curl -sL https://github.com/bkaradzic/bgfx.cmake/releases/download/v${BGFX_CMAKE_VERSION}/bgfx.cmake.v${BGFX_CMAKE_VERSION}.tar.gz -o bgfx.cmake.v${BGFX_CMAKE_VERSION}.tar.gz
    tar xzf bgfx.cmake.v${BGFX_CMAKE_VERSION}.tar.gz
-   curl -sL https://github.com/vbousquet/bgfx/archive/${BGFX_PATCH_SHA}.tar.gz -o bgfx-${BGFX_PATCH_SHA}.tar.gz
+   # vbousquet/bgfx@${BGFX_PATCH_SHA} is no longer on GitHub (the branch was force-pushed), so the
+   # download 404s. Use a local copy when there is one: external/downloads/bgfx-${BGFX_PATCH_SHA}.tar.gz
+   if [ -f "${REPO_ROOT}/external/downloads/bgfx-${BGFX_PATCH_SHA}.tar.gz" ]; then
+      cp "${REPO_ROOT}/external/downloads/bgfx-${BGFX_PATCH_SHA}.tar.gz" .
+   else
+      curl -sL https://github.com/vbousquet/bgfx/archive/${BGFX_PATCH_SHA}.tar.gz -o bgfx-${BGFX_PATCH_SHA}.tar.gz
+   fi
    tar xzf bgfx-${BGFX_PATCH_SHA}.tar.gz
    cd bgfx.cmake
    rm -rf bgfx
@@ -429,6 +438,9 @@ cp libdmdutil/libdmdutil/third-party/include/serum-decode.h ../../../third-party
 cp libdmdutil/libdmdutil/third-party/build-libs/ios-simulator/arm64/libpupdmd.a ../../../third-party/build-libs/ios-simulator-arm64
 cp libdmdutil/libdmdutil/third-party/include/pupdmd.h ../../../third-party/include
 cp libdmdutil/libdmdutil/third-party/build-libs/ios-simulator/arm64/libsockpp.a ../../../third-party/build-libs/ios-simulator-arm64
+# libvni: unencrypted PIN2DMD (.pal/.vni) decoder, bundled by newer libdmdutil (as on Android).
+cp libdmdutil/libdmdutil/third-party/build-libs/ios-simulator/arm64/libvni.a ../../../third-party/build-libs/ios-simulator-arm64
+cp libdmdutil/libdmdutil/third-party/include/vni.h ../../../third-party/include
 
 cp libaltsound/libaltsound/build/libaltsound.a ../../../third-party/build-libs/ios-simulator-arm64
 cp libaltsound/libaltsound/src/altsound.h ../../../third-party/include

@@ -33,6 +33,18 @@ void SDL_AppQuit(void *appstate, SDL_AppResult result)
 {
 }
 
+#ifdef __APPLE__
+// For an iOS host app that owns the app lifecycle (its own UIApplication delegate / SwiftUI App),
+// rather than letting SDL's main() run the app. Call once on the main thread, after the app has
+// launched: SDL then creates its own full-screen window (see VPinballLib::AppInit) and drives the
+// callbacks above from a display link. Returns 0 on success.
+extern "C" int VPinball_IOSStart()
+{
+   SDL_SetMainReady();
+   return SDL_EnterAppMainCallbacks(0, nullptr, SDL_AppInit, SDL_AppIterate, SDL_AppEvent, SDL_AppQuit);
+}
+#endif
+
 VPINBALLAPI const char* VPinballGetVersionStringFull()
 {
    thread_local string version;

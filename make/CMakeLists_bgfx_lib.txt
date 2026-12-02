@@ -14,7 +14,7 @@ if(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator")
    if (PLATFORM STREQUAL "ios-simulator")
       set(CMAKE_OSX_SYSROOT iphonesimulator)
    endif()
-   set(CMAKE_OSX_DEPLOYMENT_TARGET 18.0)
+   set(CMAKE_OSX_DEPLOYMENT_TARGET 17.0)
 elseif(PLATFORM STREQUAL "android")
    set(CMAKE_SYSTEM_NAME Android)
    set(CMAKE_SYSTEM_VERSION 34)
@@ -39,6 +39,16 @@ include("${CMAKE_SOURCE_DIR}/make/CMakeLists_common_standalone.txt")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_C_STANDARD 99)
+
+# Add Abseil (required by RE2)
+set(ABSL_PROPAGATE_CXX_STD ON)
+set(ABSL_BUILD_TESTING OFF)
+add_subdirectory(abseil-cpp EXCLUDE_FROM_ALL)
+
+# Add RE2
+set(RE2_BUILD_TESTING OFF)
+set(RE2_INSTALL OFF)
+add_subdirectory(re2 EXCLUDE_FROM_ALL)
 
 find_package(BISON 3.8.2 REQUIRED)
 bison_target(vbsparser ${CMAKE_SOURCE_DIR}/standalone/inc/wine/dlls/vbscript/parser.y ${CMAKE_SOURCE_DIR}/standalone/inc/wine/dlls/vbscript/parser.tab.c 
@@ -89,6 +99,7 @@ endif()
 target_include_directories(vpinball PUBLIC
    ${CMAKE_SOURCE_DIR}/third-party/include
    ${CMAKE_SOURCE_DIR}
+   ${CMAKE_SOURCE_DIR}/re2
    standalone/inc/wine/include
    standalone/inc/wine/dlls/atl
    standalone/inc/wine/dlls/vbscript
@@ -99,6 +110,82 @@ target_include_directories(vpinball PUBLIC
    src
    plugins
 )
+
+# Build minimal libjpeg for Android scaled JPEG decode (FreeImage doesn't export jpeg symbols)
+if(PLATFORM STREQUAL "android")
+   set(JPEG_SRC_DIR ${CMAKE_SOURCE_DIR}/external/${PLATFORM}-${ARCH}/Release/freeimage/freeimage/Source/LibJPEG)
+   add_library(vpx_jpeg STATIC
+      ${JPEG_SRC_DIR}/jaricom.c
+      ${JPEG_SRC_DIR}/jcomapi.c
+      ${JPEG_SRC_DIR}/jdapimin.c
+      ${JPEG_SRC_DIR}/jdapistd.c
+      ${JPEG_SRC_DIR}/jdarith.c
+      ${JPEG_SRC_DIR}/jdatasrc.c
+      ${JPEG_SRC_DIR}/jdcoefct.c
+      ${JPEG_SRC_DIR}/jdcolor.c
+      ${JPEG_SRC_DIR}/jddctmgr.c
+      ${JPEG_SRC_DIR}/jdhuff.c
+      ${JPEG_SRC_DIR}/jdinput.c
+      ${JPEG_SRC_DIR}/jdmainct.c
+      ${JPEG_SRC_DIR}/jdmarker.c
+      ${JPEG_SRC_DIR}/jdmaster.c
+      ${JPEG_SRC_DIR}/jdmerge.c
+      ${JPEG_SRC_DIR}/jdpostct.c
+      ${JPEG_SRC_DIR}/jdsample.c
+      ${JPEG_SRC_DIR}/jerror.c
+      ${JPEG_SRC_DIR}/jidctflt.c
+      ${JPEG_SRC_DIR}/jidctfst.c
+      ${JPEG_SRC_DIR}/jidctint.c
+      ${JPEG_SRC_DIR}/jmemmgr.c
+      ${JPEG_SRC_DIR}/jmemnobs.c
+      ${JPEG_SRC_DIR}/jquant1.c
+      ${JPEG_SRC_DIR}/jquant2.c
+      ${JPEG_SRC_DIR}/jutils.c
+   )
+   target_include_directories(vpx_jpeg PUBLIC ${JPEG_SRC_DIR})
+   target_compile_options(vpx_jpeg PRIVATE -fPIC -fvisibility=hidden)
+   target_include_directories(vpinball PUBLIC ${JPEG_SRC_DIR})
+   target_link_libraries(vpinball PUBLIC vpx_jpeg)
+
+   # Build minimal libpng for Android scaled PNG decode (row-by-row subsampling)
+   # Critical for VLM.Nestmap 8K textures that need ~2GB to fully decode via FreeImage
+   set(PNG_SRC_DIR ${CMAKE_SOURCE_DIR}/external/${PLATFORM}-${ARCH}/Release/freeimage/freeimage/Source/LibPNG)
+   set(ZLIB_SRC_DIR ${CMAKE_SOURCE_DIR}/external/${PLATFORM}-${ARCH}/Release/freeimage/freeimage/Source/ZLib)
+   add_library(vpx_png STATIC
+      ${PNG_SRC_DIR}/png.c
+      ${PNG_SRC_DIR}/pngerror.c
+      ${PNG_SRC_DIR}/pngget.c
+      ${PNG_SRC_DIR}/pngmem.c
+      ${PNG_SRC_DIR}/pngread.c
+      ${PNG_SRC_DIR}/pngrio.c
+      ${PNG_SRC_DIR}/pngrtran.c
+      ${PNG_SRC_DIR}/pngrutil.c
+      ${PNG_SRC_DIR}/pngset.c
+      ${PNG_SRC_DIR}/pngtrans.c
+      ${ZLIB_SRC_DIR}/adler32.c
+      ${ZLIB_SRC_DIR}/crc32.c
+      ${ZLIB_SRC_DIR}/inffast.c
+      ${ZLIB_SRC_DIR}/inflate.c
+      ${ZLIB_SRC_DIR}/inftrees.c
+      ${ZLIB_SRC_DIR}/uncompr.c
+      ${ZLIB_SRC_DIR}/zutil.c
+   )
+   target_include_directories(vpx_png PUBLIC ${PNG_SRC_DIR} ${ZLIB_SRC_DIR})
+   target_compile_options(vpx_png PRIVATE -fPIC -fvisibility=hidden)
+   target_compile_definitions(vpx_png PRIVATE PNG_ARM_NEON_OPT=0)
+   target_include_directories(vpinball PUBLIC ${PNG_SRC_DIR} ${ZLIB_SRC_DIR})
+   target_link_libraries(vpinball PUBLIC vpx_png)
+
+   # OpenEXR headers for EXR scaled decode (symbols already in libfreeimage.so, no extra library needed)
+   set(EXR_BASE_DIR ${CMAKE_SOURCE_DIR}/external/${PLATFORM}-${ARCH}/Release/freeimage/freeimage/Source/OpenEXR)
+   target_include_directories(vpinball PUBLIC
+      ${EXR_BASE_DIR}
+      ${EXR_BASE_DIR}/Iex
+      ${EXR_BASE_DIR}/Imath
+      ${EXR_BASE_DIR}/OpenEXR
+      ${EXR_BASE_DIR}/IlmThread
+   )
+endif()
 
 target_precompile_headers(vpinball PUBLIC
 )
@@ -145,6 +232,7 @@ target_link_directories(vpinball PUBLIC
 )
 
 target_link_libraries(vpinball PUBLIC
+   re2
    bgfx
    bimg
    bimg_decode

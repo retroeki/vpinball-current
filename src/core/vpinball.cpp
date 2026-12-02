@@ -17,8 +17,8 @@
 #include "lib/src/VPinballLib.h"
 #endif
 
-// External function to get pre-set internal path (for Android headless/service mode)
-#ifdef __ANDROID__
+// External function to get pre-set internal path (Android headless/service mode, and the iOS host app)
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(__LIBVPINBALL__))
 extern "C" const char* VPinballGetInternalPath();
 #endif
 
@@ -183,7 +183,17 @@ void VPinball::GetMyPath()
    } else {
       m_myPath = string(SDL_GetAndroidInternalStoragePath()) + PATH_SEPARATOR_CHAR;
    }
-#elif defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS && !defined(__LIBVPINBALL__)
+#elif defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS && defined(__LIBVPINBALL__)
+   // As on Android: the host app copies the bundled assets (assets/, scripts/, plugins/) to its
+   // private folder and sets it as the internal path before init. Without one, use the app bundle.
+   const char* internalPath = VPinballGetInternalPath();
+   if (internalPath && internalPath[0] != '\0') {
+      m_myPath = string(internalPath) + PATH_SEPARATOR_CHAR;
+   } else {
+      const char* szPath = SDL_GetBasePath();
+      m_myPath = szPath;
+   }
+#elif defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
    char *szPath = SDL_GetPrefPath("../..", "Documents");
    m_myPath = szPath;
    SDL_free(szPath);
@@ -223,9 +233,19 @@ string VPinball::GetDefaultPrefPath()
       SDL_free(szPrefPath);
    }
 #elif defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
-   char *szPrefPath = SDL_GetPrefPath("../..", "Documents");
-   path = szPrefPath;
-   SDL_free(szPrefPath);
+   // As on Android: VPinballX.ini, vpinball.log and user/ go to the host app's private (internal)
+   // folder when it set one. Documents is the user's table library and shows in the Files app.
+   const char* internalPath = nullptr;
+#ifdef __LIBVPINBALL__
+   internalPath = VPinballGetInternalPath();
+#endif
+   if (internalPath && internalPath[0] != '\0') {
+      path = string(internalPath) + PATH_SEPARATOR_CHAR;
+   } else {
+      char *szPrefPath = SDL_GetPrefPath("../..", "Documents");
+      path = szPrefPath;
+      SDL_free(szPrefPath);
+   }
 #elif defined(__APPLE__) && defined(TARGET_OS_TV) && TARGET_OS_TV
    char *szPrefPath = SDL_GetPrefPath(NULL, "Documents");
    path = szPrefPath;
