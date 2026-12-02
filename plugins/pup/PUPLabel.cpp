@@ -362,7 +362,9 @@ void PUPLabel::Render(VPXRenderContext2D* const ctx, SDL_Rect& rect, int pagenum
 {
    std::lock_guard<std::mutex> lock(m_mutex);
 
-   if (!m_visible || pagenum != m_pagenum || m_szCaption.empty() || (m_animation && !m_animation->m_visible))
+   // The animation's own visibility (flash) is checked after Animation::Update() below, not here:
+   // checking it here skipped Update(), so a flash that went hidden never advanced and stayed hidden.
+   if (!m_visible || pagenum != m_pagenum || m_szCaption.empty())
       return;
    
    int fontColor = m_animation ? m_animation->m_color : m_color;
@@ -484,10 +486,18 @@ void PUPLabel::Render(VPXRenderContext2D* const ctx, SDL_Rect& rect, int pagenum
    if (m_animation)
    {
       if (m_animation->Update(rect, dest))
+      {
+         // Finished. Update() already reset the offsets to 0, so there is nothing to apply, and
+         // m_animation must not be read after this (reading it here was a null dereference).
          m_animation = nullptr;
-
-      dest.x += m_animation->m_xOffset;
-      dest.y += m_animation->m_yOffset;
+      }
+      else
+      {
+         if (!m_animation->m_visible)
+            return; // hidden half of a flash period
+         dest.x += m_animation->m_xOffset;
+         dest.y += m_animation->m_yOffset;
+      }
    }
 
    VPXTextureInfo* texInfo = GetTextureInfo(m_renderState.m_pTexture);
