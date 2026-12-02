@@ -183,4 +183,7 @@ private:
    bool m_ready = false;
 };
 
+// Drops the plugin's renderer and device subscriptions for this Server (B2SLegacyPlugin.cpp).
+void OnServerDestroyed(Server* server);
+
 }

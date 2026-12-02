@@ -64,6 +64,7 @@ Server::Server(MsgPluginAPI* msgApi, uint32_t endpointId, VPXPluginAPI* vpxApi)
 
 Server::~Server()
 {
+   OnServerDestroyed(this);
    delete[] m_deviceStateSrc.deviceDefs;
 
    delete m_pTimer;

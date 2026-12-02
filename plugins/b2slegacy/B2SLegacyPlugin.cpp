@@ -180,6 +180,28 @@ static void OnDevSrcChanged(const unsigned int msgId, void* userData, void* msgD
       server->OnDevSrcChanged(msgId, userData, msgData);
 }
 
+// The Server the renderer and device subscriptions below point at. A table's script makes one
+// per game, so they must go when it is destroyed: otherwise the next table played in the same
+// process gets the freed Server back as its backglass and DMD renderer and crashes in
+// OnRender. Android never saw this, as it starts a new process for every table; iOS hosts the
+// engine in the app and plays every table in one process.
+static Server* subscribedServer = nullptr;
+
+static void UnsubscribeServer()
+{
+   if (!subscribedServer || !msgApi)
+      return;
+   msgApi->UnsubscribeMsg(onGetAuxRendererId, OnGetRenderer);
+   msgApi->UnsubscribeMsg(onDevChangedMsgId, OnDevSrcChanged);
+   subscribedServer = nullptr;
+}
+
+void OnServerDestroyed(Server* server)
+{
+   if (server == subscribedServer)
+      UnsubscribeServer();
+}
+
 static void RegisterServerObject(void*)
 {
    pinmameClassDef = scriptApi->GetClassDef("Controller");
@@ -191,8 +213,11 @@ static void RegisterServerObject(void*)
          if (diag_enabled()) LPI_LOGI("[CTRL-DIAG] B2SLegacy Server_SCD->CreateObject() invoked");
          auto server = new Server(msgApi, endpointId, vpxApi);
          if (diag_enabled()) LPI_LOGI("[CTRL-DIAG] B2SLegacy new Server() returned %p", server);
+         // One Server renders at a time: a second one in the same game replaces the first.
+         UnsubscribeServer();
          msgApi->SubscribeMsg(endpointId, onGetAuxRendererId = msgApi->GetMsgID(VPXPI_NAMESPACE, VPXPI_MSG_GET_AUX_RENDERER), OnGetRenderer, server);
          msgApi->SubscribeMsg(endpointId, onDevChangedMsgId, OnDevSrcChanged, server);
+         subscribedServer = server;
          return static_cast<void*>(server);
       };
       scriptApi->SubmitTypeLibrary();
@@ -231,11 +256,10 @@ MSGPI_EXPORT void MSGPIAPI B2SLegacyPluginLoad(const uint32_t sessionId, MsgPlug
 MSGPI_EXPORT void MSGPIAPI B2SLegacyPluginUnload()
 {
    scriptApi->SetCOMObjectOverride("B2S.Server", nullptr);
-   msgApi->UnsubscribeMsg(onGetAuxRendererId, OnGetRenderer);
+   UnsubscribeServer();
    msgApi->BroadcastMsg(endpointId, onAuxRendererChgId, nullptr);
    msgApi->ReleaseMsgID(onGetAuxRendererId);
    msgApi->ReleaseMsgID(onAuxRendererChgId);
-   msgApi->UnsubscribeMsg(onDevChangedMsgId, OnDevSrcChanged);
    msgApi->ReleaseMsgID(onDevChangedMsgId);
    msgApi->ReleaseMsgID(getDevSrcMsgId);
    vpxApi = nullptr;
