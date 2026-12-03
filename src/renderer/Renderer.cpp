@@ -3339,6 +3339,10 @@ extern "C" bool GetReelImage(int* width, int* height, uint64_t* version, std::ve
 // (translucent panel). It is false when the ScoreView picked a real DMD/segment
 // display even if ReelDmd is also compositing a (here unused) reel image.
 extern "C" bool IsScoreViewReelActive();
+// Implemented in lib/src/VPinballLib.cpp: which renderer drew into the ScoreView window
+// on the last frame (nullptr: none) and the source size it set, and whether one did.
+extern "C" void SetScoreViewDrawn(const char* rendererId, float srcWidth, float srcHeight);
+extern "C" bool IsScoreViewDrawn();
 
 void Renderer::ClearEmbeddedAncillaryWindow(VPXWindowId window, VPX::RenderOutput& output, RenderTarget* embedRT)
 {
@@ -3353,6 +3357,13 @@ void Renderer::ClearEmbeddedAncillaryWindow(VPXWindowId window, VPX::RenderOutpu
    // tables (Alien Poker, Ali) whose decorative DispReels make ReelDmd composite an
    // (unused) reel image while the ScoreView shows the real PinMAME segment display.
    if (window == VPXWindowId::VPXWINDOW_ScoreView && IsScoreViewReelActive())
+      return;
+
+   // Nothing drew into the ScoreView on the last frame (a table with no DMD, segment
+   // display, reels, PuP or B2S DMD, or one whose display has not started yet): leave the
+   // panel out, rather than an empty black box over the table. The fill comes back the
+   // frame after a display first draws.
+   if (window == VPXWindowId::VPXWINDOW_ScoreView && !IsScoreViewDrawn())
       return;
 
    bool isOutputLinear;
@@ -3411,15 +3422,22 @@ void Renderer::RenderAncillaryWindow(VPXWindowId window, VPX::RenderOutput& outp
       rd->Clear(clearType::TARGET | clearType::ZBUFFER, 0x00000000);
 
    bool rendered = false;
+   const char* renderedBy = nullptr;
    for (auto& renderer : ancillaryWndRenderers)
    {
       rendered = renderer.Render(&context, renderer.context);
       if (rendered)
+      {
+         renderedBy = renderer.id;
          break;
+      }
    }
+   if (window == VPXWindowId::VPXWINDOW_ScoreView)
+      SetScoreViewDrawn(renderedBy, context.srcWidth, context.srcHeight);
 
-   // Note: context.srcWidth/srcHeight are the fitted virtual canvas size (includes padding), not the actual
-   // display source dimensions. Source size for JNI queries is obtained directly from display sources.
+   // Note: for the ScoreView plugin and PuP, context.srcWidth/srcHeight are the fitted virtual canvas size
+   // (includes padding), not the actual display source dimensions: the source size for the host's queries
+   // comes from those plugins directly. B2S renderers set their DMD's own size, which SetScoreViewDrawn keeps.
 
    if (output.GetMode() == VPX::RenderOutput::OM_WINDOW)
    {

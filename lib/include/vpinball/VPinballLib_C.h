@@ -62,9 +62,10 @@ typedef enum {
    // Per-chunk web-server upload progress. Fires once per /upload POST so
    // hosts can render an in-flight indicator on the matching library row.
    VPINBALL_EVENT_WEB_UPLOAD,
-   // The ScoreView's source size (chosen layout, or PUP video as fallback) changed to a
-   // new non-zero value. No payload: hosts re-query VPinballGetScoreViewSourceSize and
-   // re-fit the embedded DMD box, instead of trusting a one-shot probe at table start.
+   // The source size of what draws into the ScoreView (the ScoreView plugin's layout, a
+   // PuP DMD screen's video or a B2S DMD) changed to a new non-zero value. No payload:
+   // hosts re-query VPinballGetScoreViewSourceSize and re-fit the embedded DMD box,
+   // instead of trusting a one-shot probe at table start.
    VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE
 } VPINBALL_EVENT;
 
@@ -222,6 +223,8 @@ VPINBALLAPI VPINBALL_VIEW_MODE VPinballGetViewMode();
 VPINBALLAPI VPINBALL_STATUS VPinballSetViewMode(VPINBALL_VIEW_MODE mode);
 VPINBALLAPI VPINBALL_STATUS VPinballCycleViewMode();
 VPINBALLAPI VPINBALL_STATUS VPinballToggleScoreView(bool enable, int x, int y, int width, int height);
+// The source size of what drew into the ScoreView on the last frame, 0x0 when nothing did
+// (the engine then leaves the panel out, so an empty panel shows nothing).
 VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewSourceSize(int* width, int* height);
 
 // ScoreView capture (async: call Capture, then poll Get until it returns SUCCESS)

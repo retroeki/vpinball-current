@@ -70,23 +70,10 @@ MSGPI_EXPORT void MSGPIAPI UpscaleDMDPluginUnload();
 static std::atomic<int> g_pupVideoSourceWidth{0};
 static std::atomic<int> g_pupVideoSourceHeight{0};
 
-// Fires VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE when the size the host would read back
-// (ScoreView layout first, PUP video as fallback) changes to a new non-zero value, so the
-// app can re-fit its DMD box instead of trusting a one-shot probe at table start.
-// Defined below the ScoreView size globals it also reads.
-static void NotifyScoreViewSourceSizeIfChanged();
-
 extern "C" void SetPUPVideoSourceSize(int width, int height)
 {
    g_pupVideoSourceWidth = width;
    g_pupVideoSourceHeight = height;
-   NotifyScoreViewSourceSizeIfChanged();
-}
-
-static void GetPUPVideoSourceSize(int& width, int& height)
-{
-   width = g_pupVideoSourceWidth;
-   height = g_pupVideoSourceHeight;
 }
 
 // Whether a PUP pack is loaded for the current table (set by the PUP plugin at load via
@@ -115,33 +102,95 @@ extern "C" void SetScoreViewSourceSize(int width, int height)
 {
    g_scoreViewSourceWidth = width;
    g_scoreViewSourceHeight = height;
+}
+
+// What drew into the ScoreView window on the last frame, recorded by the renderer
+// (Renderer::RenderAncillaryWindow) while the window is on. Every kind of score display
+// goes through one of its renderers, the first that draws winning:
+//   - the ScoreView plugin: PinMAME DMDs and segment displays, FlexDMD / UltraDMD /
+//     AlphaDMD, EM score reels (its size: SetScoreViewSourceSize);
+//   - a PuP pack's DMD screen (its size: SetPUPVideoSourceSize);
+//   - a directb2s file's DMD section, B2S or B2SLegacyDMD (its size: the source size it
+//     set on the render context);
+//   - nothing, for a table that shows its score on the playfield itself.
+// The host's panel takes the shape of what actually drew, and with nothing drawn the
+// renderer leaves the panel out entirely, so no empty black box shows over the table.
+enum ScoreViewDrawer : int { SV_DRAWER_NONE = 0, SV_DRAWER_SCOREVIEW, SV_DRAWER_PUP, SV_DRAWER_OTHER };
+static std::atomic<int> g_scoreViewDrawer{SV_DRAWER_NONE};
+static std::atomic<int> g_scoreViewDrawnWidth{0};
+static std::atomic<int> g_scoreViewDrawnHeight{0};
+static std::atomic<int> g_scoreViewLastNotifiedWidth{0};
+static std::atomic<int> g_scoreViewLastNotifiedHeight{0};
+
+// The source size of what drew last frame; 0x0 when nothing drew, or when what drew has
+// not reported a size yet (a PuP screen before its first video).
+static void ResolveScoreViewSourceSize(int& width, int& height)
+{
+   width = height = 0;
+   switch (g_scoreViewDrawer.load())
+   {
+   case SV_DRAWER_SCOREVIEW:
+      width = g_scoreViewSourceWidth.load();
+      height = g_scoreViewSourceHeight.load();
+      break;
+   case SV_DRAWER_PUP:
+      width = g_pupVideoSourceWidth.load();
+      height = g_pupVideoSourceHeight.load();
+      break;
+   case SV_DRAWER_OTHER:
+      width = g_scoreViewDrawnWidth.load();
+      height = g_scoreViewDrawnHeight.load();
+      break;
+   default: break;
+   }
+   if (width <= 0 || height <= 0)
+      width = height = 0;
+}
+
+// Fires VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE when that size changes to a new non-zero
+// value, so the app re-fits its panel to a display that appears late (a PuP video, a
+// FlexDMD started by the script) or changes shape. Runs once per frame on the render
+// thread: a few atomic loads and one compare. No payload: the app re-queries
+// VPinballGetScoreViewSourceSize. Transitions to 0x0 are not reported: nothing is drawn
+// then, and the next real size re-fits the panel anyway.
+static void NotifyScoreViewSourceSizeIfChanged()
+{
+   int w, h;
+   ResolveScoreViewSourceSize(w, h);
+   if (w <= 0 || h <= 0)
+      return;
+   if (w == g_scoreViewLastNotifiedWidth.load() && h == g_scoreViewLastNotifiedHeight.load())
+      return;
+   g_scoreViewLastNotifiedWidth = w;
+   g_scoreViewLastNotifiedHeight = h;
+   VPinballLib::VPinballLib::SendEvent(VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE, nullptr);
+}
+
+// Called by the renderer after each frame's ScoreView window render: the id of the
+// renderer that drew (nullptr: none did) and the source size it set on the context.
+extern "C" void SetScoreViewDrawn(const char* rendererId, float srcWidth, float srcHeight)
+{
+   int drawer = SV_DRAWER_NONE;
+   if (rendererId != nullptr)
+   {
+      if (strcmp(rendererId, "ScoreView") == 0)
+         drawer = SV_DRAWER_SCOREVIEW;
+      else if (strcmp(rendererId, "PUP") == 0)
+         drawer = SV_DRAWER_PUP;
+      else
+         drawer = SV_DRAWER_OTHER;
+   }
+   g_scoreViewDrawer = drawer;
+   g_scoreViewDrawnWidth = drawer == SV_DRAWER_OTHER ? static_cast<int>(srcWidth) : 0;
+   g_scoreViewDrawnHeight = drawer == SV_DRAWER_OTHER ? static_cast<int>(srcHeight) : 0;
    NotifyScoreViewSourceSizeIfChanged();
 }
 
-// Both setters run on the render thread once per frame, so this stays cheap: a few
-// atomic loads and one compare; the event only fires on an actual change. No payload:
-// the app re-queries VPinballGetScoreViewSourceSize, which applies the same
-// layout-then-PUP preference used here. Transitions to 0x0 (layout unresolved between
-// re-selects, PUP screen idle) are NOT reported: the app would only fall back to a
-// default aspect, and the next real size re-fits the box anyway.
-static void NotifyScoreViewSourceSizeIfChanged()
+// Whether anything drew into the ScoreView window on the last frame. When nothing did,
+// the renderer skips the window's opaque black fill.
+extern "C" bool IsScoreViewDrawn()
 {
-   static std::atomic<int> s_lastNotifiedWidth{0};
-   static std::atomic<int> s_lastNotifiedHeight{0};
-   int w = g_scoreViewSourceWidth.load();
-   int h = g_scoreViewSourceHeight.load();
-   if (w <= 0 || h <= 0)
-   {
-      w = g_pupVideoSourceWidth.load();
-      h = g_pupVideoSourceHeight.load();
-   }
-   if (w <= 0 || h <= 0)
-      return;
-   if (w == s_lastNotifiedWidth.load() && h == s_lastNotifiedHeight.load())
-      return;
-   s_lastNotifiedWidth = w;
-   s_lastNotifiedHeight = h;
-   VPinballLib::VPinballLib::SendEvent(VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE, nullptr);
+   return g_scoreViewDrawer.load() != SV_DRAWER_NONE;
 }
 
 // Whether the ScoreView is currently rendering the live EM reel / char-display image
@@ -162,6 +211,24 @@ extern "C" void SetScoreViewReelActive(bool active)
 extern "C" bool IsScoreViewReelActive()
 {
    return g_scoreViewReelActive.load();
+}
+
+// Forgets the last table's score display. Android plays each table in a new process, so
+// these start at zero there; on iOS every table plays in the app's process, and the last
+// table's sizes would shape the next one's panel (a PuP size for a table with no PuP) or
+// swallow its first size event (the same 128x32 as the table before).
+static void ResetScoreViewSources()
+{
+   g_pupVideoSourceWidth = 0;
+   g_pupVideoSourceHeight = 0;
+   g_scoreViewSourceWidth = 0;
+   g_scoreViewSourceHeight = 0;
+   g_scoreViewDrawer = SV_DRAWER_NONE;
+   g_scoreViewDrawnWidth = 0;
+   g_scoreViewDrawnHeight = 0;
+   g_scoreViewLastNotifiedWidth = 0;
+   g_scoreViewLastNotifiedHeight = 0;
+   g_scoreViewReelActive = false;
 }
 
 // Reel-image channel: lets ReelDmd (logic thread) hand a composited, tightly
@@ -1057,6 +1124,8 @@ VPINBALL_STATUS VPinballLib::Play()
    if (!pActiveTable)
       return VPINBALL_STATUS_FAILURE;
 
+   ResetScoreViewSources();
+
    return SDL_RunOnMainThread([](void*) { g_pvp->DoPlay(0); }, nullptr, true)
        ? VPINBALL_STATUS_SUCCESS : VPINBALL_STATUS_FAILURE;
 }
@@ -1685,17 +1754,8 @@ VPINBALL_STATUS VPinballLib::ToggleScoreView(bool enable, int x, int y, int widt
 
 VPINBALL_STATUS VPinballLib::GetScoreViewSourceSize(int& width, int& height)
 {
-   // Prefer the ScoreView's actually-resolved source size (any table type).
-   const int sw = g_scoreViewSourceWidth.load();
-   const int sh = g_scoreViewSourceHeight.load();
-   if (sw > 0 && sh > 0)
-   {
-      width = sw;
-      height = sh;
-      return VPINBALL_STATUS_SUCCESS;
-   }
-   // Fall back to PUP video dimensions (set by the PUP plugin during render).
-   GetPUPVideoSourceSize(width, height);
+   // The shape of what drew into the ScoreView last frame (see ResolveScoreViewSourceSize).
+   ResolveScoreViewSourceSize(width, height);
    return VPINBALL_STATUS_SUCCESS;
 }
 
