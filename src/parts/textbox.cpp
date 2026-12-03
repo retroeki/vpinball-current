@@ -485,7 +485,7 @@ void Textbox::Render(const unsigned int renderMask)
          { 1.f, 0.f, 0.f, 0.f, 0.f, 1.f, 1.f, 0.f },
          { 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f } };
 
-#if defined(__ANDROID__)
+#if VPX_PHONE
       // Portrait aspect ratio correction for textbox DMD rendering.
       //
       // The table author positions the DMD textbox within the backglass panel using

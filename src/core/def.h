@@ -41,6 +41,15 @@ using std::wstring;
 #endif
 #endif
 
+// A phone (Android or iPhone): a portrait screen framed on the playfield, with the score
+// view embedded in it and placed by the host app. For what every phone needs, as opposed
+// to what is about Android itself (its GPUs, memory, audio).
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS)
+#define VPX_PHONE 1
+#else
+#define VPX_PHONE 0
+#endif
+
 #if defined(__GNUC__) && (__GNUC__ < 12)
 #define CONSTEXPR
 #else

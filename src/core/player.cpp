@@ -652,8 +652,8 @@ Player::Player(PinTable *const table, const int playMode)
 
    m_backglassOutput.SetMode(m_ptable->m_settings, static_cast<RenderOutput::OutputMode>(m_ptable->m_settings.GetWindow_Mode(VPXWindowId::VPXWINDOW_Backglass)));
    m_scoreViewOutput.SetMode(m_ptable->m_settings, static_cast<RenderOutput::OutputMode>(m_ptable->m_settings.GetWindow_Mode(VPXWindowId::VPXWINDOW_ScoreView)));
-#if defined(__ANDROID__)
-   // On Android, the app controls ScoreView layout via ToggleScoreView() after playback starts.
+#if VPX_PHONE
+   // On a phone, the app controls ScoreView layout via ToggleScoreView() after playback starts.
    // Hide it until then to prevent a flash from the large default embedded dimensions.
    if (m_scoreViewOutput.GetMode() == RenderOutput::OM_EMBEDDED)
    {

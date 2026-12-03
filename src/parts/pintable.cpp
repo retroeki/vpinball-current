@@ -7618,10 +7618,12 @@ STDMETHODIMP PinTable::put_EnableDecals(VARIANT_BOOL newVal)
 
 STDMETHODIMP PinTable::get_ShowDT(VARIANT_BOOL *pVal)
 {
-#if defined(__ANDROID__)
-   // On Android, always report fullscreen/cabinet mode to scripts
+#if VPX_PHONE
+   // On a phone, always report fullscreen/cabinet mode to scripts
    // Some scripts run expensive desktop-mode code paths (extra lamp updates, timers)
-   // that cause progressive slowdown on mobile devices
+   // that cause progressive slowdown on mobile devices. Others draw their desktop score
+   // display off screen and only start the FlexDMD the ScoreView shows in cabinet mode
+   // (JP's The Mandalorian: "Use FlexDMD if in FS mode").
    *pVal = VARIANT_FALSE;
 #else
    *pVal = FTOVB(m_viewMode == BG_DESKTOP || m_viewMode == BG_FSS); // DT & FSS
@@ -7834,7 +7836,7 @@ std::optional<VPX::Properties::PropertyRegistry::PropId> PinTable::RegisterOptio
    }
 
    const bool isPercent = unit == 1;
-#if defined(__ANDROID__)
+#if VPX_PHONE
    // A "Desktop DMD" default draws off screen on a phone; FlexDMD shows in the ScoreView
    if (!literals.empty())
       defaultValue = static_cast<float>(TableOptionDefault::ForPhone(literals, static_cast<int>(minValue), static_cast<int>(defaultValue)));
