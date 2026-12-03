@@ -204,7 +204,10 @@ private:
    struct {
       std::atomic<bool> requested{false};
       std::atomic<bool> ready{false};
+      // The ScoreView's rect in backbuffer-texture pixels, and that backbuffer's size: the
+      // screenshot is scaled from it when it arrives (DeliverScoreViewCapture).
       int cropX = 0, cropY = 0, cropW = 0, cropH = 0;
+      int sourceW = 0, sourceH = 0;
       std::vector<uint32_t> pixels;
       int capturedWidth = 0, capturedHeight = 0;
       std::mutex mutex;

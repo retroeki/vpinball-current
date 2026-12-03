@@ -1786,37 +1786,44 @@ VPINBALL_STATUS VPinballLib::CaptureScoreView()
          return;
       }
 
+      // Where the panel is drawn, worked out as Renderer::SetupAncillaryRenderTarget does
+      // it, in the pixels of the render target it is drawn into (the backbuffer texture,
+      // m_renderWidth x AAfactor): the window's box times the display's pixel density (1
+      // on Android, where the host passes pixels; the screen scale on iOS, where it passes
+      // points), and x again from the saved side against that target's real width.
+      VPX::Window* containerWnd = g_pplayer->m_renderer->m_renderDevice->m_outputWnd[0];
+      RenderTarget* const bb = g_pplayer->m_renderer->GetBackBufferTexture();
+      const int bbW = bb ? bb->GetWidth() : containerWnd->GetPixelWidth();
+      const int bbH = bb ? bb->GetHeight() : containerWnd->GetPixelHeight();
+      const float displayScaleX = static_cast<float>(containerWnd->GetPixelWidth()) / static_cast<float>(containerWnd->GetWidth());
+      const float displayScaleY = static_cast<float>(containerWnd->GetPixelHeight()) / static_cast<float>(containerWnd->GetHeight());
+
       int wndX = 0, wndY = 0;
       embedWnd->GetPos(wndX, wndY);
-      const int wndW = embedWnd->GetWidth();
-      const int wndH = embedWnd->GetHeight();
+      const int panelW = static_cast<int>(static_cast<float>(embedWnd->GetWidth()) * displayScaleX);
+      const int panelH = static_cast<int>(static_cast<float>(embedWnd->GetHeight()) * displayScaleY);
+      const int panelY = static_cast<int>(static_cast<float>(wndY) * displayScaleY);
+      int svPos = 1; // 0 = left, 1 = centre, 2 = right
+      if (const auto pid = Settings::GetRegistry().GetPropertyId("Android", "ScoreViewPosition"); pid.has_value())
+         svPos = g_pplayer->m_ptable->m_settings.GetInt(pid.value());
+      constexpr int pad = 20;
+      const int panelX = svPos == 0 ? pad : svPos == 2 ? bbW - panelW - pad : (bbW - panelW) / 2;
 
-      // The EmbeddedWindow's (x,y,w,h) live in BACKBUFFER-TEXTURE pixel space
-      // (m_renderWidth × AAfactor — the host passes them as pixelWidth × resolutionScale).
-      // Note: GetRenderSize returns m_renderWidth pre-AAfactor, NOT the backbuffer
-      // texture size. The bgfx screenshot captures the FINAL output backbuffer at
-      // the SDL window's pixel size, after the upscaler. Use the backbuffer
-      // texture dimensions as the source of truth.
-      VPX::Window* containerWnd = g_pplayer->m_renderer->m_renderDevice->m_outputWnd[0];
-      const int frameW = containerWnd->GetPixelWidth();
-      const int frameH = containerWnd->GetPixelHeight();
-      RenderTarget* const bb = g_pplayer->m_renderer->GetBackBufferTexture();
-      const int bbW = bb ? bb->GetWidth() : frameW;
-      const int bbH = bb ? bb->GetHeight() : frameH;
-      const float scaleX = static_cast<float>(frameW) / static_cast<float>(bbW > 0 ? bbW : frameW);
-      const float scaleY = static_cast<float>(frameH) / static_cast<float>(bbH > 0 ? bbH : frameH);
-
-      const int cropX = static_cast<int>(static_cast<float>(wndX) * scaleX);
-      const int cropY = static_cast<int>(static_cast<float>(wndY) * scaleY);
-      const int cropW = static_cast<int>(static_cast<float>(wndW) * scaleX);
-      const int cropH = static_cast<int>(static_cast<float>(wndH) * scaleY);
+      // The screenshot is the FINAL output, after the upscaler, which is not always the
+      // backbuffer's size: the crop is scaled to the screenshot's own size when it
+      // arrives (DeliverScoreViewCapture).
+      PLOGI << "[DMDCapture] panel " << panelX << "," << panelY << " " << panelW << "x" << panelH
+            << " in backbuffer " << bbW << "x" << bbH << " (window " << wndX << "," << wndY << " "
+            << embedWnd->GetWidth() << "x" << embedWnd->GetHeight() << ", display scale " << displayScaleX << ")";
 
       {
          std::lock_guard<std::mutex> lock(self->m_scoreViewCapture.mutex);
-         self->m_scoreViewCapture.cropX = cropX;
-         self->m_scoreViewCapture.cropY = cropY;
-         self->m_scoreViewCapture.cropW = cropW;
-         self->m_scoreViewCapture.cropH = cropH;
+         self->m_scoreViewCapture.cropX = panelX;
+         self->m_scoreViewCapture.cropY = panelY;
+         self->m_scoreViewCapture.cropW = panelW;
+         self->m_scoreViewCapture.cropH = panelH;
+         self->m_scoreViewCapture.sourceW = bbW;
+         self->m_scoreViewCapture.sourceH = bbH;
          self->m_scoreViewCapture.ready = false;
          // We didn't change anything — nothing to restore.
          self->m_scoreViewCapture.needsRestore = false;
@@ -1857,10 +1864,15 @@ void VPinballLib::DeliverScoreViewCapture(const uint32_t* framePixels, uint32_t 
 {
    std::lock_guard<std::mutex> lock(m_scoreViewCapture.mutex);
 
-   const int origCropX = m_scoreViewCapture.cropX;
-   const int origCropY = m_scoreViewCapture.cropY;
-   const int origCropW = m_scoreViewCapture.cropW;
-   const int origCropH = m_scoreViewCapture.cropH;
+   // From backbuffer-texture pixels to the screenshot's.
+   const int sourceW = m_scoreViewCapture.sourceW;
+   const int sourceH = m_scoreViewCapture.sourceH;
+   const float scaleX = sourceW > 0 ? static_cast<float>(frameWidth) / static_cast<float>(sourceW) : 1.f;
+   const float scaleY = sourceH > 0 ? static_cast<float>(frameHeight) / static_cast<float>(sourceH) : 1.f;
+   const int origCropX = static_cast<int>(static_cast<float>(m_scoreViewCapture.cropX) * scaleX);
+   const int origCropY = static_cast<int>(static_cast<float>(m_scoreViewCapture.cropY) * scaleY);
+   const int origCropW = static_cast<int>(static_cast<float>(m_scoreViewCapture.cropW) * scaleX);
+   const int origCropH = static_cast<int>(static_cast<float>(m_scoreViewCapture.cropH) * scaleY);
 
    int cx = origCropX;
    int cy = origCropY;
@@ -1880,6 +1892,7 @@ void VPinballLib::DeliverScoreViewCapture(const uint32_t* framePixels, uint32_t 
       return;
    }
 
+   PLOGI << "[DMDCapture] frame " << frameWidth << "x" << frameHeight << " -> crop " << cx << "," << cy << " " << cw << "x" << ch;
    m_scoreViewCapture.capturedWidth = cw;
    m_scoreViewCapture.capturedHeight = ch;
    m_scoreViewCapture.pixels.resize(cw * ch);
