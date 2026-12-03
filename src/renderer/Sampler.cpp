@@ -222,7 +222,13 @@ bgfx::TextureHandle Sampler::GetCoreTexture(bool genMipmaps)
       && (m_bgfx_format == bgfx::TextureFormat::Enum::RGBA8 || m_bgfx_format == bgfx::TextureFormat::Enum::RGBA16F || m_bgfx_format == bgfx::TextureFormat::Enum::RGBA32F)
       && (bgfx::getRendererType() != bgfx::RendererType::Enum::Vulkan) // FIXME remove as soon as BGFX is fixed: BGFX's Vulkan driver has a bug as of 2025/10/23 (it used to work before)
       && (bgfx::getRendererType() != bgfx::RendererType::Enum::OpenGL) // BGFX's OpenGL driver will not apply uniform, breaking this implementation for OpenGL
-      && (bgfx::getRendererType() != bgfx::RendererType::Enum::OpenGLES); // OpenGL ES does not support compute shaders
+      && (bgfx::getRendererType() != bgfx::RendererType::Enum::OpenGLES) // OpenGL ES does not support compute shaders
+      // Metal (seen on iPhone, 2026-12-03): a texture whose mipmaps this compute path generates in the frame
+      // that first draws it comes out black, both sRGB and linear. That is every image a plugin re-uploads each
+      // frame (score view colour DMDs, FlexDMD detail frames), drawn with mipmaps by Renderer::DrawImage. Table
+      // images, uploaded and mipmapped frames ahead, were not affected. The driver path below draws them right,
+      // as it does on Android's Vulkan, so Metal uses it wherever the format allows.
+      && !(bgfx::getRendererType() == bgfx::RendererType::Enum::Metal && hasDriverMipMapGen);
 
    // Implementation based on a compute shader for mipmap generation:
    // - needed when the driver does not support mipmap generation (e.g. DX12)
