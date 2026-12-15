@@ -26,6 +26,8 @@ public:
    void Stop(PUPPlaylist* pPlaylist, const string& szPlayFile);
    void Render(VPXRenderContext2D* const ctx);
    bool IsPlaying() const;
+   bool IsBackground() const { return m_pMainPlayer->isBackground; }
+   bool IsLooping() const { return m_pMainPlayer->player.IsLooping(); }
    int GetVideoWidth() const;
    int GetVideoHeight() const;
 

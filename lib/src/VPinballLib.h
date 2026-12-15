@@ -162,6 +162,7 @@ public:
    VPINBALL_STATUS CycleViewMode();
    VPINBALL_STATUS ToggleScoreView(bool enable, int x, int y, int width, int height);
    VPINBALL_STATUS GetScoreViewSourceSize(int& width, int& height);
+   VPINBALL_STATUS GetScoreViewScoreSize(int& width, int& height);
    VPINBALL_STATUS CaptureScoreView();
    VPINBALL_STATUS GetScoreViewCapture(int& width, int& height, uint32_t* pixels, int maxPixels);
 

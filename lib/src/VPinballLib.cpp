@@ -6,12 +6,14 @@
 #include "core/VPXPluginAPIImpl.h"
 #include "core/extern.h"
 #include "VPinballLib.h"
+#include "ScorePanel.h"
 #include "VPXProgress.h"
 #include "WebServer.h"
 
 #include <zip.h>
 #include <filesystem>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <set>
 #include <map>
@@ -89,6 +91,32 @@ static void GetPUPVideoSourceSize(int& width, int& height)
    height = g_pupVideoSourceHeight;
 }
 
+// The ScoreView box shared by a score display and a PuP video (ScorePanel.h). Written by the
+// plugins on the render thread, read by the app's threads through GetScoreViewSourceSize.
+static std::mutex g_scorePanelMutex;
+static ScorePanel::Panel g_scorePanel;
+
+extern "C" void SetScorePanelVideoSize(int width, int height)
+{
+   {
+      std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+      g_scorePanel.SetVideo(width, height);
+   }
+   NotifyScoreViewSourceSizeIfChanged();
+}
+
+extern "C" float GetScorePanelVideoShare()
+{
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   return g_scorePanel.GetVideoShare();
+}
+
+extern "C" bool ScoreViewHasScore()
+{
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   return g_scorePanel.HasScore();
+}
+
 // Whether a PUP pack is loaded for the current table (set by the PUP plugin at load via
 // SetPUPPackActive, independent of rendering). When a pack is present the PUP video is the
 // authoritative DMD, so ReelDmd defers its EM-reel / char-display composite to it. A
@@ -99,6 +127,8 @@ static std::atomic<bool> g_pupPackActive{false};
 extern "C" void SetPUPPackActive(bool active)
 {
    g_pupPackActive = active;
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   g_scorePanel.SetPackActive(active);
 }
 extern "C" bool IsPUPActive()
 {
@@ -115,26 +145,43 @@ extern "C" void SetScoreViewSourceSize(int width, int height)
 {
    g_scoreViewSourceWidth = width;
    g_scoreViewSourceHeight = height;
+   {
+      std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+      g_scorePanel.SetScore(width, height);
+   }
    NotifyScoreViewSourceSizeIfChanged();
 }
 
+// The size the host reads back: the score and the PUP video together when the table shows
+// both, else the ScoreView layout, else the PUP video.
+static void GetReportedSourceSize(int& width, int& height)
+{
+   {
+      std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+      const ScorePanel::Size size = g_scorePanel.GetSize();
+      width = size.w;
+      height = size.h;
+   }
+   if (width > 0 && height > 0)
+      return;
+   width = g_scoreViewSourceWidth.load();
+   height = g_scoreViewSourceHeight.load();
+   if (width > 0 && height > 0)
+      return;
+   GetPUPVideoSourceSize(width, height);
+}
+
 // Both setters run on the render thread once per frame, so this stays cheap: a few
-// atomic loads and one compare; the event only fires on an actual change. No payload:
-// the app re-queries VPinballGetScoreViewSourceSize, which applies the same
-// layout-then-PUP preference used here. Transitions to 0x0 (layout unresolved between
-// re-selects, PUP screen idle) are NOT reported: the app would only fall back to a
-// default aspect, and the next real size re-fits the box anyway.
+// loads and one compare; the event only fires on an actual change. No payload: the app
+// re-queries VPinballGetScoreViewSourceSize, which reports the same size. Transitions to
+// 0x0 (layout unresolved between re-selects, PUP screen idle) are NOT reported: the app
+// would only fall back to a default aspect, and the next real size re-fits the box anyway.
 static void NotifyScoreViewSourceSizeIfChanged()
 {
    static std::atomic<int> s_lastNotifiedWidth{0};
    static std::atomic<int> s_lastNotifiedHeight{0};
-   int w = g_scoreViewSourceWidth.load();
-   int h = g_scoreViewSourceHeight.load();
-   if (w <= 0 || h <= 0)
-   {
-      w = g_pupVideoSourceWidth.load();
-      h = g_pupVideoSourceHeight.load();
-   }
+   int w = 0, h = 0;
+   GetReportedSourceSize(w, h);
    if (w <= 0 || h <= 0)
       return;
    if (w == s_lastNotifiedWidth.load() && h == s_lastNotifiedHeight.load())
@@ -1685,17 +1732,16 @@ VPINBALL_STATUS VPinballLib::ToggleScoreView(bool enable, int x, int y, int widt
 
 VPINBALL_STATUS VPinballLib::GetScoreViewSourceSize(int& width, int& height)
 {
-   // Prefer the ScoreView's actually-resolved source size (any table type).
-   const int sw = g_scoreViewSourceWidth.load();
-   const int sh = g_scoreViewSourceHeight.load();
-   if (sw > 0 && sh > 0)
-   {
-      width = sw;
-      height = sh;
-      return VPINBALL_STATUS_SUCCESS;
-   }
-   // Fall back to PUP video dimensions (set by the PUP plugin during render).
-   GetPUPVideoSourceSize(width, height);
+   GetReportedSourceSize(width, height);
+   return VPINBALL_STATUS_SUCCESS;
+}
+
+VPINBALL_STATUS VPinballLib::GetScoreViewScoreSize(int& width, int& height)
+{
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   const ScorePanel::Size score = g_scorePanel.IsCombined() ? g_scorePanel.GetScore() : ScorePanel::Size {};
+   width = score.w;
+   height = score.h;
    return VPINBALL_STATUS_SUCCESS;
 }
 
@@ -1729,7 +1775,13 @@ VPINBALL_STATUS VPinballLib::CaptureScoreView()
       int wndX = 0, wndY = 0;
       embedWnd->GetPos(wndX, wndY);
       const int wndW = embedWnd->GetWidth();
-      const int wndH = embedWnd->GetHeight();
+      int wndH = embedWnd->GetHeight();
+
+      // This picture is the score strip of the app's menus and of score submissions: leave
+      // out the PUP video drawn above the score.
+      const int videoH = static_cast<int>(std::lround(static_cast<float>(wndH) * GetScorePanelVideoShare()));
+      wndY += videoH;
+      wndH -= videoH;
 
       // The EmbeddedWindow's (x,y,w,h) live in BACKBUFFER-TEXTURE pixel space
       // (m_renderWidth × AAfactor — the host passes them as pixelWidth × resolutionScale).

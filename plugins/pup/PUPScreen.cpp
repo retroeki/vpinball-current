@@ -575,6 +575,43 @@ bool PUPScreen::GetBackgroundDimensions(int& width, int& height) const
    return m_background.GetDimensions(width, height);
 }
 
+int PUPScreen::GetPlayTriggerCount() const
+{
+   int count = 0;
+   for (const auto& [key, triggers] : m_triggerMap)
+      for (const PUPTrigger* pTrigger : triggers)
+         if (pTrigger->GetPlayAction() != PUPTrigger::Action::StopPlayer && pTrigger->GetPlayAction() != PUPTrigger::Action::StopFile)
+            count++;
+   for (auto pChildren : { &m_defaultChildren, &m_backChildren, &m_topChildren })
+      for (const auto& pScreen : *pChildren)
+         if (pScreen->IsShown())
+            count += pScreen->GetPlayTriggerCount();
+   return count;
+}
+
+PanelScreen::Shape PUPScreen::GetPanelShape() const
+{
+   const PanelScreen::Shape own { GetVideoWidth(), GetVideoHeight() };
+   if (own.w > 0 && own.h > 0)
+      return own;
+   for (auto pChildren : { &m_defaultChildren, &m_backChildren, &m_topChildren })
+      for (const auto& pScreen : *pChildren)
+      {
+         const auto& pos = pScreen->GetCustomPos();
+         if (!pos || !pScreen->IsShown())
+            continue;
+         const PanelScreen::Shape shape = PanelScreen::ScreenShape(pScreen->GetVideoWidth(), pScreen->GetVideoHeight(), pos->GetRect().w, pos->GetRect().h);
+         if (shape.w > 0 && shape.h > 0)
+            return shape;
+      }
+   return {};
+}
+
+PanelScreen::Activity PUPScreen::GetActivity() const
+{
+   return { IsPop(), m_pMediaPlayerManager->IsPlaying(), m_pMediaPlayerManager->IsBackground(), m_pMediaPlayerManager->IsLooping() };
+}
+
 bool PUPScreen::GetFrameWindowArea(float& x, float& y, float& w, float& h) const
 {
    return m_background.GetTransparentRegion(x, y, w, h);

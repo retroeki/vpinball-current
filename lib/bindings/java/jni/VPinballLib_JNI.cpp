@@ -496,11 +496,14 @@ JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballToggleScore
 
 JNIEXPORT jintArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetScoreViewSourceSize(JNIEnv* env, jobject obj)
 {
-   int width = 0, height = 0;
+   // { width, height, score width, score height }; the last two are 0 unless the box shows a
+   // PUP video above the score
+   int width = 0, height = 0, scoreWidth = 0, scoreHeight = 0;
    VPinballGetScoreViewSourceSize(&width, &height);
-   jintArray result = env->NewIntArray(2);
-   jint values[2] = { width, height };
-   env->SetIntArrayRegion(result, 0, 2, values);
+   VPinballGetScoreViewScoreSize(&scoreWidth, &scoreHeight);
+   jintArray result = env->NewIntArray(4);
+   jint values[4] = { width, height, scoreWidth, scoreHeight };
+   env->SetIntArrayRegion(result, 0, 4, values);
    return result;
 }
 

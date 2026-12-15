@@ -30,6 +30,9 @@ extern "C" void SetScoreViewSourceSize(int width, int height);
 // (chosen layout is reel-only) vs a real PinMAME DMD/segment display, so the host only
 // skips the ScoreView window's black fill when the translucent reel panel is on screen.
 extern "C" void SetScoreViewReelActive(bool active);
+// Share of the box height, from the top, kept for the PuP video of a table that has both a
+// score display and a PuP pack (lib/src/ScorePanel.h). 0 = the score has the whole box.
+extern "C" float GetScorePanelVideoShare();
 // Reel-image channel: ReelDmd (logic thread) composites the active EM table's
 // score reels into a tightly-packed w*h*3 sRGB image; this returns a copy of the
 // current image (true) or false when no reel image is active.
@@ -656,7 +659,7 @@ bool ScoreView::Render(VPXRenderContext2D* ctx)
    {
       m_invalidBestLayout = false;
       // LOGI("ScoreView::Render: Re-selecting layout (outWidth=%.0f, outHeight=%.0f)", ctx->outWidth, ctx->outHeight);
-      Select(ctx->outWidth, ctx->outHeight);
+      Select(ctx->outWidth, ctx->outHeight * (1.f - GetScorePanelVideoShare()));
    }
 
    if (m_bestLayout == nullptr)
@@ -671,22 +674,12 @@ bool ScoreView::Render(VPXRenderContext2D* ctx)
    // reel image (skip black fill) or a real DMD/segment display (keep black fill).
    SetScoreViewReelActive(m_bestLayout->reelOnly);
 
-   // Fit the layout inside the output
-   const float outAR = ctx->outWidth / ctx->outHeight;
-   const float layoutAR = m_bestLayout->width / m_bestLayout->height;
-   float px = 0.f, py = 0.f;
-   if (outAR > layoutAR)
-   {
-      ctx->srcWidth = m_bestLayout->height * outAR;
-      ctx->srcHeight = m_bestLayout->height;
-      px = 0.5f * (ctx->srcWidth - m_bestLayout->width);
-   }
-   else
-   {
-      ctx->srcWidth = m_bestLayout->width;
-      ctx->srcHeight = m_bestLayout->width / outAR;
-      py = 0.5f * (ctx->srcHeight - m_bestLayout->height);
-   }
+   // Fit the layout inside the output, below the PuP video if the table has one
+   const LayoutChoice::Placement place = LayoutChoice::Place(ctx->outWidth, ctx->outHeight, m_bestLayout->width, m_bestLayout->height, 1.f - GetScorePanelVideoShare());
+   ctx->srcWidth = place.srcW;
+   ctx->srcHeight = place.srcH;
+   const float px = place.x;
+   const float py = place.y;
 
    for (auto& visual : m_bestLayout->visuals)
    {

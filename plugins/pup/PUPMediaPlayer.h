@@ -16,6 +16,7 @@ public:
 
    void Play(const string& filename);
    bool IsPlaying() const;
+   bool IsLooping() const { return m_loop; } // Not locked, like IsPlaying
    void Pause(bool pause);
    const string& GetFilename() const { return m_filename; }
    int GetVideoWidth() const { std::lock_guard lock(m_mutex); return m_pVideoContext ? m_pVideoContext->width : 0; }

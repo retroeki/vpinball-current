@@ -216,4 +216,32 @@ inline bool DrawSmooth(bool colourFrame, float screenWidth, unsigned int frameWi
    return colourFrame && frameWidth > 0 && screenWidth / static_cast<float>(frameWidth) < kMinDotPixels;
 }
 
+// Where a layout goes in the output: the output is srcW x srcH layout units, and the layout's
+// bottom left corner sits at x, y from the output's bottom left corner.
+struct Placement
+{
+   float srcW, srcH, x, y;
+};
+
+// Fits a layout, centred and undistorted, in the bottom part of the output. share is that
+// part's share of the output height: 1 for the whole output, less when a PuP video is drawn
+// above the score (lib/src/ScorePanel.h).
+inline Placement Place(float outW, float outH, float layoutW, float layoutH, float share)
+{
+   const float outAR = outW / (outH * share);
+   Placement p { layoutW, layoutH, 0.f, 0.f };
+   if (outAR > layoutW / layoutH)
+   {
+      p.srcW = layoutH * outAR;
+      p.x = 0.5f * (p.srcW - layoutW);
+   }
+   else
+   {
+      p.srcH = layoutW / outAR;
+      p.y = 0.5f * (p.srcH - layoutH);
+   }
+   p.srcH /= share;
+   return p;
+}
+
 }

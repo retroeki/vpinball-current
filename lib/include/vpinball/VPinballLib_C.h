@@ -205,6 +205,9 @@ VPINBALLAPI VPINBALL_STATUS VPinballSetViewMode(VPINBALL_VIEW_MODE mode);
 VPINBALLAPI VPINBALL_STATUS VPinballCycleViewMode();
 VPINBALLAPI VPINBALL_STATUS VPinballToggleScoreView(bool enable, int x, int y, int width, int height);
 VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewSourceSize(int* width, int* height);
+// When the source size covers a PUP video with the score underneath, the size of the score
+// layout alone, so the host can keep the score as wide as it is without a video. Else 0x0.
+VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewScoreSize(int* width, int* height);
 
 // ScoreView capture (async: call Capture, then poll Get until it returns SUCCESS)
 VPINBALLAPI VPINBALL_STATUS VPinballCaptureScoreView();

@@ -4,6 +4,7 @@
 //   g++ -std=c++20 -Iplugins/pup tests/pup/test-pup.cpp -o /tmp/test_pup && /tmp/test_pup tests/pup/fixtures
 #include "PUPScreenType.h"
 #include "PUPScoreTracker.h"
+#include "PUPPanelScreen.h"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -166,11 +167,46 @@ static void TestScoreTracker()
    }
 }
 
+// The screen drawn above a separate score display (FlexDMD, ROM DMD or segments).
+static void TestPanelScreen()
+{
+   using namespace PanelScreen;
+   // Michael Jackson 3.3: the songs play on the backglass (23 triggers), screen 1 only has
+   // short clips (18) and FullDMD is off.
+   CHECK(Pick({ { 1, true, 18, 0 }, { 5, false, 1, 0 }, { 2, true, 23, 0 } }) == 2, "Michael Jackson: songs on the backglass -> 2, not the DMD screen");
+   // Jurassic Park Pro: 70 of its 71 triggers are on the backglass.
+   CHECK(Pick({ { 1, true, 1, 0 }, { 5, false, 0, 0 }, { 2, true, 70, 0 } }) == 2, "Jurassic Park: backglass");
+   CHECK(Pick({ { 1, true, 30, 0 }, { 5, false, 0, 0 }, { 2, true, 2, 0 } }) == 1, "videos on the DMD screen -> 1");
+   CHECK(Pick({ { 1, false, 50, 0 }, { 5, true, 3, 0 }, { 2, false, 60, 0 } }) == 5, "screens that are off never count");
+   CHECK(Pick({ { 1, true, 0, 0 }, { 5, true, 0, 4 }, { 2, true, 0, 1 } }) == 5, "no triggers: the screen with the most child screens");
+   CHECK(Pick({ { 1, true, 0, 0 }, { 5, true, 0, 0 }, { 2, true, 0, 0 } }) == 2, "nothing to choose by: the backglass");
+   CHECK(Pick({ { 1, false, 9, 0 }, { 5, false, 9, 0 }, { 2, false, 9, 0 } }) == -1, "everything off -> none");
+   CHECK(Pick({}) == -1, "no screens -> none");
+
+   // Shape of a screen whose videos play on a screen inside it (CustomPos, in percent)
+   const Shape whole = ScreenShape(1280, 720, 100.f, 100.f);
+   CHECK(whole.w == 1280 && whole.h == 720, "child filling its screen: the video's own shape");
+   const Shape half = ScreenShape(640, 360, 50.f, 50.f);
+   CHECK(half.w == 1280 && half.h == 720, "16:9 child at half size: a 16:9 screen");
+   const Shape strip = ScreenShape(1280, 720, 100.f, 20.f);
+   CHECK(strip.w == 1280 && strip.h == 720, "a child stretched into a thin strip says nothing about the screen: 16:9");
+   CHECK(ScreenShape(0, 0, 50.f, 50.f).w == 0 && ScreenShape(640, 360, 0.f, 50.f).w == 0, "no video or no area: no shape");
+
+   // Screen 1 of Michael Jackson is a ForcePop screen with a looping background: only its
+   // clips go over the main video.
+   CHECK(ShowsOver({ .pop = true, .playing = true }), "a pop screen's clip goes over the main video");
+   CHECK(!ShowsOver({ .pop = true, .playing = true, .background = true }), "its background loop does not");
+   CHECK(!ShowsOver({ .pop = true, .playing = false }), "nothing playing: main video stays visible");
+   CHECK(!ShowsOver({ .pop = true, .playing = true, .looping = true }), "an endless loop would hide the main video for good");
+   CHECK(!ShowsOver({ .pop = false, .playing = true }), "a screen that is always on stays off the panel");
+}
+
 int main(int argc, char** argv)
 {
    g_fixtures = argc > 1 ? argv[1] : "tests/pup/fixtures";
    TestScreenType();
    TestScoreTracker();
+   TestPanelScreen();
    printf("%s (%d failures)\n", g_fail ? "FAILURES" : "ALL PASS", g_fail);
    return g_fail ? 1 : 0;
 }

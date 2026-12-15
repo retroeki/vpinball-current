@@ -383,6 +383,15 @@ VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewSourceSize(int* width, int* heig
    return status;
 }
 
+VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewScoreSize(int* width, int* height)
+{
+   int w = 0, h = 0;
+   VPINBALL_STATUS status = VPinballLib::VPinballLib::Instance().GetScoreViewScoreSize(w, h);
+   if (width) *width = w;
+   if (height) *height = h;
+   return status;
+}
+
 VPINBALLAPI VPINBALL_STATUS VPinballCaptureScoreView()
 {
    return VPinballLib::VPinballLib::Instance().CaptureScoreView();
