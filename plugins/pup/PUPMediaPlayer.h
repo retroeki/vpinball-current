@@ -40,7 +40,7 @@ private:
    void HandleVideoFrame(AVFrame* pFrame, bool sync);
 
    string m_name;
-   SDL_Rect m_bounds;
+   SDL_Rect m_bounds { 0, 0, 0, 0 }; // 0 = use the video size. Only set when the screen is drawn, which the backglass never is on a phone
 
    std::function<void(PUPMediaPlayer*)> m_onEndCallback = [](PUPMediaPlayer*) { };
 
