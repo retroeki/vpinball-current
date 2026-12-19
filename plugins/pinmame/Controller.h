@@ -36,8 +36,11 @@ public:
    bool GetHandleKeyboard() const { return PinmameGetHandleKeyboard(); }
    void SetHandleKeyboard(const bool handle) {PinmameSetHandleKeyboard(handle); }
 
-   bool GetHandleMechanics() const { return PinmameGetHandleMechanics(); }
-   void SetHandleMechanics(const bool handle) { PinmameSetHandleMechanics(handle); }
+   // A bitmask, one bit per simulated mech (wpc/mech.c mech_updateAll), as in
+   // VPinMAME. Monster Bash sets 4 so PinMAME moves only Dracula; as a bool it
+   // became 1 and PinMAME moved the bank instead.
+   int GetHandleMechanics() const { return PinmameGetHandleMechanics(); }
+   void SetHandleMechanics(const int handle) { PinmameSetHandleMechanics(handle); }
 
    bool GetHidden() const { return m_hidden; }
    void SetHidden(const bool hidden) { m_hidden = hidden; }
