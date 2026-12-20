@@ -1603,8 +1603,18 @@ void Renderer::RenderStaticPrepass()
    m_render_mask |= Renderer::STATIC_ONLY;
    const bool isNoBackdrop = m_noBackdrop || ((m_render_mask & Renderer::REFLECTION_PASS) != 0);
 
+   // The previous static render target may still be the source of a blit in a frame that has not been executed yet:
+   // the Player constructor's RenderFrame() builds a frame that is never submitted and merges into the first game loop
+   // frame (see Player::GameLoop), and it ends with BlitRenderTarget(m_staticPrepassRT, ...). If the prepass is
+   // invalidated before that frame runs (e.g. the host app sets the reflection mode when the player starts), deleting it
+   // here made the render thread blit from a freed RenderTarget (garbage bgfx handle -> SIGSEGV in bgfx::Encoder::blit).
+   // Delete it once the frame that may reference it has been executed.
+   if (m_staticPrepassRT)
+   {
+      RenderTarget* const previousPrepassRT = m_staticPrepassRT;
+      m_renderDevice->AddEndOfFrameCmd([previousPrepassRT]() { delete previousPrepassRT; });
+   }
    // The code will fail if the static render target is MSAA (the copy operation we are performing is not allowed)
-   delete m_staticPrepassRT;
    m_staticPrepassRT = GetBackBufferTexture()->Duplicate("StaticPreRender"s);
    assert(!m_staticPrepassRT->IsMSAA());
 
