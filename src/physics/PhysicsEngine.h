@@ -83,6 +83,7 @@ private:
    bool m_swap_ball_collision_handling = false; // Swaps the order of ball-ball collision handling around each physics cycle (in regard to the RLC comment block in quadtree.cpp (hopefully ;)))
 
    bool m_recordContacts = false; // flag for DoHitTest()
+   bool m_cycleGuardReported = false; // The progress guard of PhysicsSimulateCycle was hit (logged once)
    vector<CollisionEvent> m_contacts;
 
    uint64_t m_startTime_usec; // Time when the simulation started (creation of this object)

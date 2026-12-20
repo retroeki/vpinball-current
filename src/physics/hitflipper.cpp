@@ -294,10 +294,18 @@ void FlipperMoverObject::SetMass(const float m)
 
 void FlipperMoverObject::UpdateDisplacements(const float dtime)
 {
-   m_angleCur += m_angleSpeed*dtime; // move flipper angle
-
    const float angleMin = min(m_angleStart, m_angleEnd);
    const float angleMax = max(m_angleStart, m_angleEnd);
+
+   // A step reaching the stop (dtime >= GetHitTime) lands exactly on it: m_angleSpeed * hittime falls ~2^-24 of the distance
+   // short, and next to a stop at angle 0 each event leaves a smaller remainder, down to FLT_MIN where FTZ/DAZ stalls the angle
+   // and PhysicsSimulateCycle loops forever on the same event time
+   // (backported from upstream vpinball 05535c2d43 and 162a817f57; froze Space Cadet's lane gates, -50 -> 0)
+   const float stopTime = GetHitTime();
+   if (stopTime >= 0.f && dtime >= stopTime)
+      m_angleCur = m_angleSpeed > 0.f ? angleMax : angleMin;
+   else
+      m_angleCur += m_angleSpeed*dtime; // move flipper angle
 
    if (m_angleCur > angleMax)
       m_angleCur = angleMax;
