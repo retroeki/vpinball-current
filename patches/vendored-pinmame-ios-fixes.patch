@@ -1,0 +1,46 @@
+iOS vendored-PinMAME fixes (re-apply after ANY external.sh re-fetch of pinmame)
+================================================================================
+
+The pinmame source under external/ios-arm64/Release/pinmame/pinmame/ and
+external/ios-simulator-arm64/Release/pinmame/pinmame/ is NOT tracked by git:
+platforms/ios-*/external.sh rm -rf's and re-downloads it at the pinned SHA,
+silently wiping local fixes. This file is the durable copy of every local fix
+to those two trees. The same fix applies to any 64-bit build of pinmame.
+
+Contains (against pinned pinmame 6ba56f6a8d6b5c912441e4b6b9de2cfa670591cc):
+ 1. src/wpc/wmssnd.c - dcs_speedup: read the volume variable as DM[addr].
+    The index was computed as (addr - 0x1000) (DCS-95) or (addr - 0x3800) (DCS)
+    in unsigned 32-bit arithmetic. For addr below the base it wraps to
+    ~0xFFFFFxxx, which a 32-bit build wraps back to DM[addr], but a 64-bit build
+    zero-extends: the read lands ~8 GB past the ADSP data memory (TestFlight
+    crash: SIGBUS in dcs_speedup, index 0xfffff600, i.e. addr 0x600). For
+    addr >= base the value read is unchanged.
+
+Apply (from vpinball-current):
+   for t in ios-arm64 ios-simulator-arm64; do
+     patch -p1 -d external/$t/Release/pinmame/pinmame < <(sed -n '/^--- a\//,$p' patches/vendored-pinmame-ios-fixes.patch)
+     cmake --build external/$t/Release/pinmame/pinmame/build -j4
+     cp external/$t/Release/pinmame/pinmame/build/libpinmame.a third-party/build-libs/$t/
+   done
+
+--- a/src/wpc/wmssnd.c
++++ b/src/wpc/wmssnd.c
+@@ -1855,13 +1855,16 @@
+   if (pc > 0x2000) {
+     ram1source = (UINT16 *)(dcslocals.cpuRegion + ADSP2100_DATA_OFFSET + (0x1000<<1));
+     ram2source = dcslocals.RAMbankPtr;
+-    volume = ram1source[((volumeOP>>4)&0x3fff)-0x1000];
++    /* [64-bit fix] read the volume as DM[addr]: the unsigned index (addr - 0x1000) wraps for addr < 0x1000, which on a
++       64-bit build points gigabytes past the buffer (SIGBUS seen at DM 0x600) instead of wrapping back as on 32-bit */
++    volume = ((UINT16 *)(dcslocals.cpuRegion + ADSP2100_DATA_OFFSET))[(volumeOP>>4)&0x3fff];
+     /*DBGLOG(("OP=%6x addr=%4x V=%4x\n",volumeOP,(volumeOP>>4)&0x3fff,volume));*/
+   }
+   else {
+     ram1source = (UINT16 *)(dcslocals.cpuRegion + ADSP2100_DATA_OFFSET + (0x0700<<1));
+     ram2source = (UINT16 *)(dcslocals.cpuRegion + ADSP2100_DATA_OFFSET + (0x3800<<1));
+-    volume = ram2source[((volumeOP>>4)&0x3fff)-0x3800];
++    /* [64-bit fix] same as above, for addr < 0x3800 */
++    volume = ((UINT16 *)(dcslocals.cpuRegion + ADSP2100_DATA_OFFSET))[(volumeOP>>4)&0x3fff];
+     /*DBGLOG(("OP=%6x addr=%4x V=%4x\n",volumeOP,(volumeOP>>4)&0x3fff,volume));*/
+   }
+   {

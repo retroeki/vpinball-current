@@ -7,6 +7,11 @@ wiping local fixes. That already happened once (between 2026-06-14 and 2026-06-2
 regressing the segment-display fixes below ("missing segments" user reports, blank
 System 80 displays). This file is the durable copy of every local fix to that tree.
 
+iOS applies this file too: platforms/ios-arm64/external.sh and
+platforms/ios-simulator-arm64/external.sh patch the fetched pinmame with it, after
+vendored-pinmame-ios-fixes.patch (from iPhone 1.0.5; the iPhone builds before it had none
+of these fixes, and players reported the same missing segments).
+
 Contains (against pinned pinmame 6ba56f6a8d6b5c912441e4b6b9de2cfa670591cc):
  1. src/libpinmame/libpinmame.cpp - GetSegDisplay: only read the modulated PWM buffer
     when the table opts in via options.usemodsol (mirrors core.c useDimmedSeg).

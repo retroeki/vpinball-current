@@ -205,6 +205,11 @@ if [ "${PINMAME_EXPECTED_SHA}" != "${PINMAME_FOUND_SHA}" ]; then
    tar xzf pinmame-${PINMAME_SHA}.tar.gz
    mv pinmame-${PINMAME_SHA} pinmame
    cd pinmame
+   # iOS fixes to the vendored PinMAME (64-bit DCS speedup read; see the patch file).
+   sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/vendored-pinmame-ios-fixes.patch" | patch -p1
+   # Android's fixes to the same PinMAME (segment displays with missing or half-lit digits,
+   # colourised DMD freezes, Gottlieb 2-digit displays' colour; see the patch file).
+   sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/vendored-pinmame-android-fixes.patch" | patch -p1
    cp cmake/libpinmame/CMakeLists.txt .
    cmake \
       -DPLATFORM=ios \
