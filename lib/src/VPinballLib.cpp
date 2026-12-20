@@ -6,12 +6,14 @@
 #include "core/VPXPluginAPIImpl.h"
 #include "core/extern.h"
 #include "VPinballLib.h"
+#include "ScorePanel.h"
 #include "VPXProgress.h"
 #include "WebServer.h"
 
 #include <zip.h>
 #include <filesystem>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <set>
 #include <map>
@@ -82,6 +84,32 @@ extern "C" void SetPUPVideoSourceSize(int width, int height)
    g_pupVideoSourceHeight = height;
 }
 
+// The ScoreView box shared by a score display and a PuP video (ScorePanel.h). Written by the
+// plugins on the render thread, read by the app's threads through GetScoreViewSourceSize.
+static std::mutex g_scorePanelMutex;
+static ScorePanel::Panel g_scorePanel;
+
+extern "C" void SetScorePanelVideoSize(int width, int height)
+{
+   {
+      std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+      g_scorePanel.SetVideo(width, height);
+   }
+   // The app hears of the new shape from SetScoreViewDrawn, after this frame's render.
+}
+
+extern "C" float GetScorePanelVideoShare()
+{
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   return g_scorePanel.GetVideoShare();
+}
+
+extern "C" bool ScoreViewHasScore()
+{
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   return g_scorePanel.HasScore();
+}
+
 // Whether a PUP pack is loaded for the current table (set by the PUP plugin at load via
 // SetPUPPackActive, independent of rendering). When a pack is present the PUP video is the
 // authoritative DMD, so ReelDmd defers its EM-reel / char-display composite to it. A
@@ -92,6 +120,8 @@ static std::atomic<bool> g_pupPackActive{false};
 extern "C" void SetPUPPackActive(bool active)
 {
    g_pupPackActive = active;
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   g_scorePanel.SetPackActive(active);
 }
 extern "C" bool IsPUPActive()
 {
@@ -108,6 +138,8 @@ extern "C" void SetScoreViewSourceSize(int width, int height)
 {
    g_scoreViewSourceWidth = width;
    g_scoreViewSourceHeight = height;
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   g_scorePanel.SetScore(width, height);
 }
 
 // What drew into the ScoreView window on the last frame, recorded by the renderer
@@ -136,8 +168,19 @@ static void ResolveScoreViewSourceSize(int& width, int& height)
    switch (g_scoreViewDrawer.load())
    {
    case SV_DRAWER_SCOREVIEW:
-      width = g_scoreViewSourceWidth.load();
-      height = g_scoreViewSourceHeight.load();
+      // With a PuP video above the score (ScorePanel.h, drawn in the same window), the shape of
+      // the two together.
+      {
+         std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+         const ScorePanel::Size combined = g_scorePanel.GetSize();
+         width = combined.w;
+         height = combined.h;
+      }
+      if (width <= 0 || height <= 0)
+      {
+         width = g_scoreViewSourceWidth.load();
+         height = g_scoreViewSourceHeight.load();
+      }
       break;
    case SV_DRAWER_PUP:
       width = g_pupVideoSourceWidth.load();
@@ -235,6 +278,8 @@ static void ResetScoreViewSources()
    g_scoreViewLastNotifiedWidth = 0;
    g_scoreViewLastNotifiedHeight = 0;
    g_scoreViewReelActive = false;
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   g_scorePanel = ScorePanel::Panel {};
 }
 
 // Reel-image channel: lets ReelDmd (logic thread) hand a composited, tightly
@@ -1796,6 +1841,15 @@ VPINBALL_STATUS VPinballLib::GetScoreViewSourceSize(int& width, int& height)
    return VPINBALL_STATUS_SUCCESS;
 }
 
+VPINBALL_STATUS VPinballLib::GetScoreViewScoreSize(int& width, int& height)
+{
+   std::lock_guard<std::mutex> lock(g_scorePanelMutex);
+   const ScorePanel::Size score = g_scorePanel.IsCombined() ? g_scorePanel.GetScore() : ScorePanel::Size {};
+   width = score.w;
+   height = score.h;
+   return VPINBALL_STATUS_SUCCESS;
+}
+
 VPINBALL_STATUS VPinballLib::CaptureScoreView()
 {
    if (!g_pplayer || !g_pplayer->m_ptable)
@@ -1838,8 +1892,13 @@ VPINBALL_STATUS VPinballLib::CaptureScoreView()
       int wndX = 0, wndY = 0;
       embedWnd->GetPos(wndX, wndY);
       const int panelW = static_cast<int>(static_cast<float>(embedWnd->GetWidth()) * displayScaleX);
-      const int panelH = static_cast<int>(static_cast<float>(embedWnd->GetHeight()) * displayScaleY);
-      const int panelY = static_cast<int>(static_cast<float>(wndY) * displayScaleY);
+      int panelH = static_cast<int>(static_cast<float>(embedWnd->GetHeight()) * displayScaleY);
+      int panelY = static_cast<int>(static_cast<float>(wndY) * displayScaleY);
+      // This picture is the score strip of the app's menus and of score submissions: leave
+      // out the PUP video drawn above the score.
+      const int videoH = static_cast<int>(std::lround(static_cast<float>(panelH) * GetScorePanelVideoShare()));
+      panelY += videoH;
+      panelH -= videoH;
       int svPos = 1; // 0 = left, 1 = centre, 2 = right
       if (const auto pid = Settings::GetRegistry().GetPropertyId("Android", "ScoreViewPosition"); pid.has_value())
          svPos = g_pplayer->m_ptable->m_settings.GetInt(pid.value());

@@ -1,7 +1,7 @@
 # PuP plugin tests (Android additions)
 
-Two pieces of `plugins/pup` decide where a PuP table's score ends up on the device, and both
-are header-only so they run on the host:
+Three pieces of `plugins/pup` decide what a PuP table shows on the device, and all are
+header-only so they run on the host:
 
 - `PUPScreenType.h`: what a table's `ScreenType.txt` read gives. On Windows the user runs one
   of the pack's layout `.bat` files, which copies a layout and writes the number the table
@@ -9,6 +9,10 @@ are header-only so they run on the host:
   is set to. SimpleScriptPatcher replaces `ObjFile.ReadLine` with `PuPlayer.ReadScreenType`.
 - `PUPScoreTracker.h`: the ScoreView shows one PuP screen; it moves to the screen holding the
   score label when the first guess from `screens.pup` does not show the score.
+- `PUPPanelScreen.h`: when the table has a separate score display (FlexDMD, ROM DMD, segments)
+  the pack's videos go above it in the same box. This picks the screen with the videos, and
+  which other screens' clips go over them. The box itself is `lib/src/ScorePanel.h`, tested by
+  `../scoreview/test-scorepanel.cpp`.
 
 ## Unit tests
 

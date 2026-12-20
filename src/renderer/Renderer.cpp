@@ -3353,6 +3353,11 @@ extern "C" bool IsScoreViewReelActive();
 // on the last frame (nullptr: none) and the source size it set, and whether one did.
 extern "C" void SetScoreViewDrawn(const char* rendererId, float srcWidth, float srcHeight);
 extern "C" bool IsScoreViewDrawn();
+// True while a PuP pack is loaded for the table.
+extern "C" bool IsPUPActive();
+// Share of the ScoreView height, from the top, taken by the PuP video when the box shows both
+// a video and the score (lib/src/ScorePanel.h); 0 when it does not.
+extern "C" float GetScorePanelVideoShare();
 
 void Renderer::ClearEmbeddedAncillaryWindow(VPXWindowId window, VPX::RenderOutput& output, RenderTarget* embedRT)
 {
@@ -3436,6 +3441,15 @@ void Renderer::RenderAncillaryWindow(VPXWindowId window, VPX::RenderOutput& outp
    for (auto& renderer : ancillaryWndRenderers)
    {
       rendered = renderer.Render(&context, renderer.context);
+      // The first renderer that draws has the window to itself, except that a PuP video goes
+      // above the score display: both belong in the one box a phone has for them. PUP is asked
+      // directly, so that a B2S renderer in between does not draw over the score.
+      if (window == VPXWindowId::VPXWINDOW_ScoreView && IsPUPActive() && strcmp(renderer.id, "ScoreView") == 0 && (rendered || GetScorePanelVideoShare() > 0.f))
+      {
+         for (const auto& other : ancillaryWndRenderers)
+            if (strcmp(other.id, "PUP") == 0)
+               rendered |= static_cast<bool>(other.Render(&context, other.context));
+      }
       if (rendered)
       {
          renderedBy = renderer.id;

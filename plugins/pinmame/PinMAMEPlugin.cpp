@@ -152,7 +152,7 @@ PSC_CLASS_START(Controller)
    PSC_PROP_RW(Controller, string, SplashInfoLine)
    PSC_PROP_RW(Controller, bool, ShowTitle)
    PSC_PROP_RW(Controller, bool, HandleKeyboard)
-   PSC_PROP_RW(Controller, bool, HandleMechanics)
+   PSC_PROP_RW(Controller, int32, HandleMechanics)
    PSC_PROP_RW_ARRAY1(Controller, int32, SolMask, int)
    // Run/Pause/Stop
    PSC_FUNCTION0(Controller, void, Run)

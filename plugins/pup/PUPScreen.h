@@ -12,6 +12,8 @@
 
 #include "PUPCustomPos.h"
 
+#include "PUPPanelScreen.h"
+
 namespace PUP {
 
 class PUPMediaManager;
@@ -99,6 +101,12 @@ public:
    int GetVideoWidth() const;
    int GetVideoHeight() const;
    bool GetBackgroundDimensions(int& width, int& height) const;
+
+   // For the video shown above a separate score display (PUPPanelScreen.h)
+   bool IsShown() const { return m_mode != Mode::Off && m_mode != Mode::MusicOnly; }
+   int GetPlayTriggerCount() const; // Triggers that play something here or on the screens inside this one
+   PanelScreen::Shape GetPanelShape() const; // Shape of what plays here or on the screens inside this one, 0x0 if nothing has
+   PanelScreen::Activity GetActivity() const;
    bool GetFrameWindowArea(float& x, float& y, float& w, float& h) const;
    bool GetContentArea(float& cropX, float& cropY, float& cropW, float& cropH) const;
 

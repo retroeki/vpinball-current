@@ -107,6 +107,8 @@ private:
    void LoadFonts();
    void LoadPlaylists();
    void DetermineScoreViewScreen();
+   void DeterminePanelScreen();
+   bool RenderPanelVideo(VPXRenderContext2D* const renderCtx);
    void Start();
    void Stop();
 
@@ -122,7 +124,8 @@ private:
    bool m_isRunning = false;
    std::thread m_thread;
    vector<PUPPlaylist*> m_playlists;
-   int m_scoreViewScreenNum = -1;
+   int m_scoreViewScreenNum = -1; // Fills the ScoreView when the table has no other score display
+   int m_panelScreenNum = -1; // Shown above the score display when it has one (PUPPanelScreen.h)
    ScoreTracker m_scoreTracker;
 
    const MsgPluginAPI* const m_msgApi;

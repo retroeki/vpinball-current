@@ -2,6 +2,8 @@
 
 #include "Controller.h"
 #include "Game.h"
+#include <algorithm>
+#include <cctype>
 #include <thread>
 
 namespace PinMAME {
@@ -102,7 +104,16 @@ void Controller::Run(long hParentWnd, int nMinVersion)
    if (m_pPinmameGame == nullptr)
       return;
 
-   PinmameSetCheat(m_cheat);
+   // Theatre of Magic home ROMs (tom_14h, tom_14hb) fail the WPC ROM
+   // checksum and stop on a U22 error. PinMAME's cheat option patches the
+   // checksum out at start (wpc.c MACHINE_INIT), the same fix Windows players
+   // make by hand with cheat=1 in the game's ini.
+   string romName = m_pPinmameGame->name ? m_pPinmameGame->name : "";
+   std::transform(romName.begin(), romName.end(), romName.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+   const bool romNeedsCheat = romName.rfind("tom_14h", 0) == 0;
+   PinmameSetCheat((m_cheat || romNeedsCheat) ? 1 : 0);
+   if (romNeedsCheat && !m_cheat)
+      LOGI("Cheat forced on for %s (ROM checksum bypass)", m_pPinmameGame->name);
 
    // A previous Stop detached libpinmame's messages: attach them again for this game (no-op if a game is still running)
    if (!PinmameIsRunning())

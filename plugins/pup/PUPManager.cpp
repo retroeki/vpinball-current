@@ -3,8 +3,10 @@
 #include "PUPManager.h"
 #include "PUPScreen.h"
 #include "PUPCustomPos.h"
+#include "PUPPanelScreen.h"
 #include "LibAv.h"
 
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 
@@ -13,6 +15,12 @@ extern "C" void SetPUPVideoSourceSize(int width, int height);
 // Tell the host a PUP pack is (un)loaded for this table, so ReelDmd defers its reel/char
 // composite to the PUP video DMD. Implemented in lib/src/VPinballLib.cpp.
 extern "C" void SetPUPPackActive(bool active);
+// The ScoreView box shared with a separate score display: video on top, score underneath
+// (lib/src/ScorePanel.h). The share is the video's part of the box height, 0 until a video
+// size has been given.
+extern "C" bool ScoreViewHasScore();
+extern "C" float GetScorePanelVideoShare();
+extern "C" void SetScorePanelVideoSize(int width, int height);
 
 // Per-trigger diagnostic logging. QueueTriggerData / Trigger match fire on every queued
 // trigger and every trigger match during play, which spams the logcat on PUP tables. Off
@@ -170,6 +178,7 @@ void PUPManager::LoadConfig(const string& szRomName)
 
    // Determine which screen to use for scoreview
    DetermineScoreViewScreen();
+   DeterminePanelScreen();
 
    // Queue initial event
    LOGI("Queueing initial D0 trigger");
@@ -218,6 +227,19 @@ void PUPManager::DetermineScoreViewScreen()
    }
 }
 
+void PUPManager::DeterminePanelScreen()
+{
+   vector<PanelScreen::Candidate> candidates;
+   for (const int screenNum : { PUP_SCREEN_BACKGLASS, PUP_SCREEN_FULLDMD, PUP_SCREEN_DMD })
+   {
+      const auto screen = GetScreen(screenNum);
+      if (screen && screen->GetParent() == nullptr)
+         candidates.push_back({ screenNum, screen->IsShown(), screen->GetPlayTriggerCount(), screen->GetChildCount() });
+   }
+   m_panelScreenNum = PanelScreen::Pick(candidates);
+   LOGI("Screen above a separate score display: %d", m_panelScreenNum);
+}
+
 void PUPManager::OnLabelSet(const PUPScreen* pScreen, const string& szLabel, const string& szCaption, bool visible)
 {
    if (m_scoreTracker.IsDecided())
@@ -246,6 +268,7 @@ void PUPManager::Unload()
    Stop();
 
    m_scoreViewScreenNum = -1;
+   m_panelScreenNum = -1;
    m_scoreTracker.Reset();
    m_screenMap.clear();
 
@@ -756,9 +779,55 @@ void PUPManager::Stop()
    m_msgApi->ReleaseMsgID(m_onDmdTriggerId);
 }
 
+// Draws the pack's videos in the part of the ScoreView above the score display
+bool PUPManager::RenderPanelVideo(VPXRenderContext2D* const renderCtx)
+{
+   const auto mainScreen = GetScreen(m_panelScreenNum);
+   if (mainScreen == nullptr || !LibAV::LibAV::GetInstance().isLoaded)
+      return false;
+
+   const float share = GetScorePanelVideoShare();
+   if (share <= 0.f)
+   {
+      // The score has the whole box until a video has played; it makes room from the next frame on
+      const PanelScreen::Shape shape = mainScreen->GetPanelShape();
+      if (shape.w > 0 && shape.h > 0)
+      {
+         LOGI("ScoreView: video of screen %d (%dx%d) above the score", m_panelScreenNum, shape.w, shape.h);
+         SetScorePanelVideoSize(shape.w, shape.h);
+      }
+      return false;
+   }
+
+   renderCtx->srcWidth = renderCtx->outWidth;
+   renderCtx->srcHeight = renderCtx->outHeight;
+   const int width = static_cast<int>(renderCtx->outWidth);
+   const int height = static_cast<int>(std::lround(renderCtx->outHeight * share));
+
+   // As in Render: the PuPFrames image is a frame for desktop windows, only screen 1 keeps it
+   mainScreen->SetSize(width, height, true);
+   mainScreen->Render(renderCtx, m_panelScreenNum != PUP_SCREEN_DMD);
+
+   // On Windows the other screens have windows of their own. Here their clips take over the
+   // video for as long as they last.
+   for (const int screenNum : { PUP_SCREEN_BACKGLASS, PUP_SCREEN_FULLDMD, PUP_SCREEN_DMD })
+   {
+      const auto screen = screenNum == m_panelScreenNum ? nullptr : GetScreen(screenNum);
+      if (screen == nullptr || screen->GetParent() != nullptr || !screen->IsShown())
+         continue;
+      screen->SetSize(width, height, true); // Also while idle, so a clip's first frame has the right size
+      if (PanelScreen::ShowsOver(screen->GetActivity()))
+         screen->Render(renderCtx, screenNum != PUP_SCREEN_DMD);
+   }
+   return true;
+}
+
 int PUPManager::Render(VPXRenderContext2D* const renderCtx, void* context)
 {
    PUPManager* me = static_cast<PUPManager*>(context);
+
+   if (renderCtx->window == VPXWindowId::VPXWINDOW_ScoreView && (ScoreViewHasScore() || GetScorePanelVideoShare() > 0.f))
+      return me->RenderPanelVideo(renderCtx);
 
    std::shared_ptr<PUPScreen> screen = nullptr;
    switch (renderCtx->window)

@@ -240,6 +240,9 @@ VPINBALLAPI VPINBALL_STATUS VPinballToggleScoreView(bool enable, int x, int y, i
 // The source size of what drew into the ScoreView on the last frame, 0x0 when nothing did
 // (the engine then leaves the panel out, so an empty panel shows nothing).
 VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewSourceSize(int* width, int* height);
+// When the source size covers a PUP video with the score underneath, the size of the score
+// layout alone, so the host can keep the score as wide as it is without a video. Else 0x0.
+VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewScoreSize(int* width, int* height);
 
 // ScoreView capture (async: call Capture, then poll Get until it returns SUCCESS)
 VPINBALLAPI VPINBALL_STATUS VPinballCaptureScoreView();

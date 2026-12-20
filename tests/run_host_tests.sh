@@ -53,6 +53,8 @@ run "PuP ScreenType + score screen (real packs)" \
    sh -c "g++ -std=c++20 -Iplugins/pup tests/pup/test-pup.cpp -o $OUT/pup && $OUT/pup tests/pup/fixtures"
 run "ScoreView layout choice (1,399 ROMs)" \
    sh -c "g++ -std=c++20 -Iplugins/scoreview tests/scoreview/test-layoutchoice.cpp -o $OUT/tlc && $OUT/tlc plugins/scoreview/layouts tests/scoreview"
+run "ScoreView box with a score and a PuP video" \
+   sh -c "g++ -std=c++20 -Ilib/src -Iplugins/scoreview tests/scoreview/test-scorepanel.cpp -o $OUT/tsp && $OUT/tsp"
 run "patcher rule: Controller.Pause in If" python3 tests/scriptpatcher/test_controller_pause_if.py
 run "Wine VBScript cases (vbs_check)" tests/scriptpatcher/wine_harness/run.sh
 

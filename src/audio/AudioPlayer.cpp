@@ -527,6 +527,54 @@ static ma_result ma_context_init__sdl(ma_context* pContext, const ma_context_con
 
 
 
+// Starts a device and makes sure it really runs.
+//
+// On Android an AAudio stream can open fine and still refuse to start: seen on a
+// Galaxy Z Flip5 with Android 17, where the audio HAL failed to route the low
+// latency MMAP stream to the speaker and requestStart returned
+// AAUDIO_ERROR_DISCONNECTED (-899) for both devices. miniaudio only reopens a
+// stream that breaks while playing, so a failed start left the table silent until
+// the app was restarted. Here we turn MMAP off for the streams this process opens
+// from now on, reopen this one on the regular AudioTrack path, and start it again.
+// The engine and its sounds stay attached, so this also works on resume.
+static ma_result StartDevice(ma_device_ex* pDeviceEx)
+{
+   ma_device* const pDevice = &pDeviceEx->device;
+   ma_result result = ma_device_start(pDevice);
+#ifdef __ANDROID__
+   if (result == MA_SUCCESS)
+      return result;
+
+   PLOGW << "Audio device '" << pDeviceEx->diagLabel << "' failed to start: " << ma_result_description(result) << ", reopening it without MMAP";
+
+   // Looked up at runtime: the NDK we build with does not declare it. 1 is AAUDIO_POLICY_NEVER.
+   using SetMMapPolicyProc = int32_t (*)(int32_t);
+   const auto setMMapPolicy = reinterpret_cast<SetMMapPolicyProc>(
+      ma_dlsym(ma_context_get_log(pDevice->pContext), pDevice->pContext->aaudio.hAAudio, "AAudio_setMMapPolicy"));
+   if (setMMapPolicy == nullptr || setMMapPolicy(1) != 0)
+   {
+      PLOGW << "Could not turn MMAP off, reopening the audio device as is";
+   }
+
+   // Same lock as miniaudio's own reroute job, so that both never reopen the stream at once
+   ma_mutex_lock(&pDevice->aaudio.rerouteLock);
+   result = ma_device_reinit__aaudio(pDevice, ma_device_type_playback);
+   if (result == MA_SUCCESS)
+      result = ma_device_start(pDevice);
+   ma_mutex_unlock(&pDevice->aaudio.rerouteLock);
+
+   if (result == MA_SUCCESS)
+   {
+      PLOGI << "Audio device '" << pDeviceEx->diagLabel << "' started after reopening";
+   }
+   else
+   {
+      PLOGE << "Audio device '" << pDeviceEx->diagLabel << "' still fails to start: " << ma_result_description(result);
+   }
+#endif
+   return result;
+}
+
 namespace VPX
 {
 
@@ -649,7 +697,7 @@ AudioPlayer::AudioPlayer(const string& backglassDevice, const string& playfieldD
          outDevice->device.onData = ma_engine_data_callback_internal;
 #endif
          outDevice->device.pUserData = outEngine.get();
-         ma_engine_start(outEngine.get());
+         StartDevice(outDevice.get());
       }
       else
       {
@@ -703,14 +751,14 @@ void AudioPlayer::SetPaused(bool paused)
       if (paused)
          ma_device_stop(&m_playfieldDevice->device);
       else
-         ma_device_start(&m_playfieldDevice->device);
+         StartDevice(m_playfieldDevice.get());
    }
    if (m_backglassDevice)
    {
       if (paused)
          ma_device_stop(&m_backglassDevice->device);
       else
-         ma_device_start(&m_backglassDevice->device);
+         StartDevice(m_backglassDevice.get());
    }
 }
 
