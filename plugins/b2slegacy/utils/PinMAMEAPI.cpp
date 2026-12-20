@@ -44,6 +44,16 @@ PinMAMEAPI::PinMAMEAPI(Server* server, ScriptClassDef* pinmameClassDef)
 
 PinMAMEAPI::~PinMAMEAPI()
 {
+   // CreateObject handed us the only reference to the PinMAME Controller. Releasing it destroys the Controller, which
+   // stops the emulation. Without this the ROM kept running after the table closed (unless the table script called
+   // Controller.Stop itself), and the next table's Run found the game "already running": the previous ROM's display and
+   // sound carried on in the new table.
+   if (m_pinmameClassDef && m_pinmameInstance)
+   {
+      LOGI("PinMAMEAPI: Releasing PinMAME Controller instance");
+      PSC_RELEASE(m_pinmameClassDef, m_pinmameInstance);
+   }
+   m_pinmameInstance = nullptr;
 }
 
 ScriptArray* PinMAMEAPI::GetChangedLamps()

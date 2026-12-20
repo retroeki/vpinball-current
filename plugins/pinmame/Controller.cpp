@@ -104,6 +104,10 @@ void Controller::Run(long hParentWnd, int nMinVersion)
 
    PinmameSetCheat(m_cheat);
 
+   // A previous Stop detached libpinmame's messages: attach them again for this game (no-op if a game is still running)
+   if (!PinmameIsRunning())
+      AttachLibPinmameMessages();
+
    // Trigger startup, status will be either 2 (staring), 1 (running), 0  (stopped, likely after failure)
    PINMAME_STATUS status = PinmameRun(m_pPinmameGame->name);
    while (PinmameIsRunning() == 2) // Wait until the machine is either running or stopped
@@ -123,6 +127,10 @@ void Controller::Stop()
    PinmameSetTimeFence(0.0);
    if (PinmameIsRunning())
    {
+      // Before stopping: the machine frees its display states as it stops, while consumers (Serum and VNI colorization
+      // threads, PUP, ...) would otherwise keep reading them until libpinmame's deferred game end ran on the main thread,
+      // which on iOS is only in the next table's game loop (use-after-free in core_dmd_update_identify).
+      DetachLibPinmameMessages();
       PinmameStop();
       while (PinmameIsRunning() != 0) // Wait until the machine is stopped
          std::this_thread::sleep_for(std::chrono::milliseconds(75));

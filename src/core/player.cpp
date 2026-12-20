@@ -1264,6 +1264,19 @@ Player::~Player()
 
       // Stop script engine before destroying objects
       m_ptable->m_pcv->CleanUpScriptEngine();
+
+      // A PinMAME game still running now was left running by its table: its Controller was neither stopped nor released
+      // (e.g. held by a backglass server). On iOS every table plays in the same process, so the next table would find
+      // the previous ROM still running, with its display and sound. Have the PinMAME plugin stop it. Sent rather than
+      // broadcast, so that the plugin's unsubscriptions are not deferred to the end of a broadcast.
+      const MsgPluginAPI& pluginApi = MsgPI::MsgPluginManager::GetInstance().GetMsgAPI();
+      const unsigned int pinmameEndpoint = pluginApi.GetPluginEndpoint("PinMAME");
+      if (pinmameEndpoint != 0)
+      {
+         const unsigned int stopControllerMsgId = pluginApi.GetMsgID("VPINBALL", "STOP_CONTROLLER");
+         pluginApi.SendMsg(VPXPluginAPIImpl::GetInstance().GetVPXEndPointId(), stopControllerMsgId, pinmameEndpoint, nullptr);
+         pluginApi.ReleaseMsgID(stopControllerMsgId);
+      }
    }
 
    // Release plugin message Ids

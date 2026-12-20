@@ -9,6 +9,12 @@ namespace PinMAME {
 
 class Game;
 
+// libpinmame's controller messages (display, segment, device and input sources, game start and end events), in PinMAMEPlugin.cpp.
+// Attached when a game is run. Detached before the emulation stops, so that consumers drop the sources while the state they read
+// is still valid: libpinmame would only release them later, from the main thread, after the machine has freed its display buffers.
+void AttachLibPinmameMessages();
+void DetachLibPinmameMessages();
+
 class Controller final
 {
 public:

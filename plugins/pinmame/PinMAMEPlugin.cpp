@@ -10,6 +10,9 @@
 #include <filesystem>
 #include <cassert>
 #include <charconv>
+#include <atomic>
+#include <chrono>
+#include <thread>
 
 using namespace std::string_literals;
 
@@ -212,6 +215,95 @@ static ScriptablePluginAPI* scriptApi = nullptr;
 static uint32_t endpointId;
 
 static Controller* controller = nullptr;
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// libpinmame's controller messages
+//
+// libpinmame registers the display/segment/device/input sources and sends the game start and end
+// events itself, through the message API it is given. Its game start/end handling is deferred to
+// the main thread (RunOnMainThread from the emulation thread), and on iOS, where every table plays
+// in the same process, the main thread may only process it in the next table's game loop.
+// - Stop detaches the API before stopping the emulation (see Controller::Stop), so the sources are
+//   gone before the machine frees the state they read.
+// - libpinmame gets a copy of the host API whose RunOnMainThread tags each deferred call with the
+//   current session: a call queued by a game that has since been stopped is dropped, instead of
+//   registering (or releasing) the sources of the next game.
+
+static MsgPluginAPI libPinmameMsgApi;
+static std::atomic<unsigned int> libPinmameSession { 0 };
+static bool libPinmameAttached = false;
+static unsigned int onControllerGameEndId = 0;
+
+struct LibPinmameDeferredCall
+{
+   msgpi_timer_callback callback;
+   void* userData;
+   unsigned int session;
+};
+
+static void RunLibPinmameDeferredCall(void* userData)
+{
+   const LibPinmameDeferredCall* const call = static_cast<LibPinmameDeferredCall*>(userData);
+   if (call->session == libPinmameSession.load())
+      call->callback(call->userData);
+   else
+      LOGI("Dropped a deferred libpinmame call queued by a game that has been stopped");
+   delete call;
+}
+
+static void MSGPIAPI LibPinmameRunOnMainThread(const double delayInS, const msgpi_timer_callback callback, void* userData)
+{
+   if (msgApi == nullptr)
+      return;
+   msgApi->RunOnMainThread(delayInS, RunLibPinmameDeferredCall, new LibPinmameDeferredCall { callback, userData, libPinmameSession.load() });
+}
+
+void AttachLibPinmameMessages()
+{
+   if (libPinmameAttached || msgApi == nullptr)
+      return;
+   libPinmameAttached = true;
+   PinmameSetMsgAPI(&libPinmameMsgApi, endpointId);
+}
+
+void DetachLibPinmameMessages()
+{
+   libPinmameSession++; // Whatever libpinmame queued for the game being stopped is stale from now on
+   if (!libPinmameAttached || msgApi == nullptr)
+      return;
+   libPinmameAttached = false;
+   // What libpinmame's deferred OnGameEnd would have done, but now, while the emulation state is valid: the game end event
+   // (Serum, VNI, DOF stop their threads), then the sources are unregistered and their removal broadcast (PUP, ScoreView, ...)
+   msgApi->BroadcastMsg(endpointId, onControllerGameEndId, nullptr);
+   PinmameSetMsgAPI(nullptr, 0);
+}
+
+// Host-side forced stop (subscribed in Load, unsubscribed in Unload). The host sends it when a table
+// closes, once the table script is gone. A game still running then belongs to a Controller that its
+// owner never released (or never stopped): stop it, or the next table finds the previous ROM still
+// running ("Game already running") and shows its display and plays its sound.
+static unsigned int stopControllerMsgId = 0;
+static bool stopControllerSubscribed = false;
+static void StopAudioStream();
+static void OnStopControllerRequest(const unsigned int /*msgId*/, void* /*context*/, void* /*msgData*/)
+{
+   if (!PinmameIsRunning())
+      return;
+   if (controller != nullptr)
+   {
+      LOGE("A PinMAME game is still running after its table closed: stopping it");
+      controller->Stop();
+   }
+   else
+   {
+      LOGE("A PinMAME game is still running after its table closed, without a controller: stopping it");
+      DetachLibPinmameMessages();
+      PinmameStop();
+      while (PinmameIsRunning() != 0)
+         std::this_thread::sleep_for(std::chrono::milliseconds(75));
+      StopAudioStream();
+   }
+}
 
 // Host-side NVRAM query (subscribed in Load, unsubscribed in Unload). Lets
 // the host (VPinballLib) request the running ROM's current NVRAM bytes
@@ -439,10 +531,12 @@ static void OnControllerGameEnd(Controller*)
    StopAudioStream();
 }
 
-static void OnControllerDestroyed(Controller*)
+static void OnControllerDestroyed(Controller* destroyed)
 {
    StopAudioStream();
-   controller = nullptr;
+   // Only forget the current controller: an older one released late must not hide the one now in use
+   if (controller == destroyed)
+      controller = nullptr;
 }
 
 }
@@ -469,6 +563,7 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginLoad(const uint32_t sessionId, const Msg
 
    // Setup our contribution to the controller messages
    onAudioUpdateId = msgApi->GetMsgID(CTLPI_NAMESPACE, CTLPI_AUDIO_ON_UPDATE_MSG);
+   onControllerGameEndId = msgApi->GetMsgID(CTLPI_NAMESPACE, CTLPI_EVT_ON_GAME_END);
 
    // Contribute our API to the script engine
    const unsigned int getScriptApiId = msgApi->GetMsgID(SCRIPTPI_NAMESPACE, SCRIPTPI_MSG_GET_API);
@@ -589,7 +684,16 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginLoad(const uint32_t sessionId, const Msg
    scriptApi->SubmitTypeLibrary();
    scriptApi->SetCOMObjectOverride("VPinMAME.Controller", Controller_SCD);
 
-   PinmameSetMsgAPI(const_cast<MsgPluginAPI*>(msgApi), endpointId);
+   // libpinmame gets the host API with a session-guarded RunOnMainThread (see AttachLibPinmameMessages)
+   libPinmameMsgApi = *msgApi;
+   libPinmameMsgApi.RunOnMainThread = &LibPinmameRunOnMainThread;
+   libPinmameAttached = false;
+   AttachLibPinmameMessages();
+
+   // Host-side forced stop of a game left running when its table closes
+   stopControllerMsgId = msgApi->GetMsgID("VPINBALL", "STOP_CONTROLLER");
+   msgApi->SubscribeMsg(endpointId, stopControllerMsgId, &OnStopControllerRequest, nullptr);
+   stopControllerSubscribed = true;
 
    // Host-side NVRAM query subscription.
    getNvramMsgId = msgApi->GetMsgID("VPINBALL", "GET_NVRAM");
@@ -609,7 +713,15 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginLoad(const uint32_t sessionId, const Msg
 
 MSGPI_EXPORT void MSGPIAPI PinMAMEPluginUnload()
 {
+   libPinmameSession++;
+   libPinmameAttached = false;
    PinmameSetMsgAPI(nullptr, 0);
+
+   if (stopControllerSubscribed) {
+      msgApi->UnsubscribeMsg(stopControllerMsgId, &OnStopControllerRequest);
+      msgApi->ReleaseMsgID(stopControllerMsgId);
+      stopControllerSubscribed = false;
+   }
 
    if (getNvramMsgId != 0) {
       msgApi->UnsubscribeMsg(getNvramMsgId, &OnGetNvramRequest);
@@ -630,6 +742,7 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginUnload()
    }
 
    msgApi->ReleaseMsgID(onAudioUpdateId);
+   msgApi->ReleaseMsgID(onControllerGameEndId);
    scriptApi->SetCOMObjectOverride("VPinMAME.Controller", nullptr);
    // TODO we should unregister the script API contribution
    msgApi = nullptr;

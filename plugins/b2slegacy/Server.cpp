@@ -68,6 +68,9 @@ Server::~Server()
    delete[] m_deviceStateSrc.deviceDefs;
 
    delete m_pTimer;
+   // Owned since ForwardPinMAMECall created it; deleting it releases (and so stops) the PinMAME Controller it wraps
+   delete m_pinmameApi;
+   m_pinmameApi = nullptr;
    delete m_pFormBackglass;
    delete m_pB2SData;
    delete m_pCollectLampsData;
