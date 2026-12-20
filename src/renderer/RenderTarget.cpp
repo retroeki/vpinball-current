@@ -569,6 +569,24 @@ void RenderTarget::CopyTo(RenderTarget* const dest, const bool copyColor, const 
 #if defined(ENABLE_BGFX)
    if (w1 == w2 && h1 == h2)
    {
+      // bgfx does not validate handles in release builds: an invalid one (a window back buffer has no texture) or an out of
+      // range one (read from a RenderTarget freed too early) indexes past bgfx's texture table and crashes the render thread
+      // in bgfx::Encoder::blit. Skip such a copy (one wrong frame) and log it, rather than crash.
+      const uint32_t maxTextures = bgfx::getCaps()->limits.maxTextures;
+      const auto usable = [maxTextures](const bgfx::TextureHandle h) { return bgfx::isValid(h) && h.idx < maxTextures; };
+      const bool colorOk = !copyColor || (usable(m_color_tex) && usable(dest->m_color_tex));
+      const bool depthOk = !(m_has_depth && dest->m_has_depth && copyDepth) || (usable(m_depth_tex) && usable(dest->m_depth_tex));
+      if (!colorOk || !depthOk)
+      {
+         static int nReported = 0;
+         if (nReported < 10)
+         {
+            nReported++;
+            PLOGE << "RenderTarget::CopyTo skipped, invalid texture handle: " << m_name << " -> " << dest->m_name
+                  << " color " << m_color_tex.idx << " -> " << dest->m_color_tex.idx << ", depth " << m_depth_tex.idx << " -> " << dest->m_depth_tex.idx;
+         }
+         return;
+      }
       // BGFX does not support blitting multiple layers at once on all target platform (supported on Vulkan, not supported on DX11, untested for the other backends)
       for (int z = 0; z < nLayers; z++)
       {
