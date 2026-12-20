@@ -704,6 +704,15 @@ std::shared_ptr<BaseTexture> BaseTexture::Create(const unsigned int w, const uns
       delete tex;
       return nullptr;
    }
+   // SDL_aligned_alloc does not throw: out of memory it returns nullptr, which callers would then write the pixels to
+   // (SIGSEGV in memcpy from CreateFromData on iPad). Report it as a failed creation, so callers take their low memory path
+   // (CreateFromFreeImage retries at a smaller size, the texture preload retries the image with resizeOnLowMem).
+   if (tex->m_data == nullptr && (size_t)w * h * GetPixelSize(format) != 0)
+   {
+      PLOGE << "Out of memory for a " << w << 'x' << h << " texture (" << (size_t)w * h * GetPixelSize(format) << " bytes)";
+      delete tex;
+      return nullptr;
+   }
    auto result = std::shared_ptr<BaseTexture>(tex);
    tex->m_selfPointer = result;
    return result;
@@ -1467,6 +1476,8 @@ std::shared_ptr<BaseTexture> BaseTexture::Convert(Format format) const
    {
       assert(tex == nullptr);
       tex = BaseTexture::Create(m_width, m_height, m_format);
+      if (tex == nullptr)
+         return nullptr;
       memcpy(tex->data(), datac(), (size_t)m_width * m_height * GetPixelSize(m_format));
    }
 

@@ -50,6 +50,9 @@ static size_t getAvailableMemoryMB() {
    return availMB;
 }
 #endif
+#if defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
+#include <os/proc.h> // os_proc_available_memory: what this app may still allocate before iOS ends it
+#endif
 #include "core/replay/ReplayRecorder.h"
 #include "core/replay/ReplayGhost.h"
 #include "core/replay/ReplayPlayer.h"
@@ -904,6 +907,11 @@ Player::Player(PinTable *const table, const int playMode)
                      // Account for in-progress loads that haven't been reflected in /proc/meminfo yet
                      // Without this, all threads pass the check before any allocate, causing OOM
                      readyToLoad = availMem > (neededMem + estimatedInProgressMem);
+                  #elif defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
+                     // Same gate as Android, from the app's own memory limit: without it every core decodes a large image at
+                     // once and an iPad runs out (a failed allocation in BaseTexture::Create). 0 means unknown (simulator): no gate.
+                     const size_t availMem = os_proc_available_memory();
+                     readyToLoad = (availMem == 0) || (availMem > (neededMem + estimatedInProgressMem));
                   #else
                      readyToLoad = true;
                   #endif
@@ -1002,7 +1010,7 @@ Player::Player(PinTable *const table, const int playMode)
       #ifdef ENABLE_BGFX
       m_renderer->m_renderDevice->m_frameMutex.unlock();
       #endif
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS)
       // Cap threads to reduce peak memory from parallel texture decoding
       const int nThreads = min(g_pvp->GetLogicalNumberOfProcessors(), 4);
       // MEM_LOG("=== TEXTURE LOADING START === %zu images, %d threads (capped from %d) | AvailMem: %zuMB",
