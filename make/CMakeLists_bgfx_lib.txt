@@ -177,6 +177,7 @@ target_link_libraries(vpinball PUBLIC
    HelloScriptPlugin
    HelloWorldPlugin
    PinMAMEPlugin
+   VPMUPlugin
    PUPPlugin
    RemoteControlPlugin
    ScoreViewPlugin

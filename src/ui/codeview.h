@@ -284,6 +284,9 @@ public:
 #endif
 
    void EvaluateScriptStatement(const char * const szScript);
+   // Global code added to the running script (plugin API RunScript): runs at once, its Subs, Functions and
+   // Dims join the table's global scope
+   void RunScriptText(const char * const szScript);
    void AddToDebugOutput(const string& szText);
 
    BOOL PreTranslateMessage(MSG& msg) OVERRIDE;

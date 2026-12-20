@@ -637,7 +637,22 @@ void VPXPluginAPIImpl::ControllerOnGetDMDSrc(const unsigned int msgId, void* use
 
 
 ///////////////////////////////////////////////////////////////////////////////
-// 
+void VPXPluginAPIImpl::RunScript(const char* script)
+{
+   if (script == nullptr || *script == '\0')
+      return;
+   if (g_pplayer == nullptr || g_pplayer->m_ptable == nullptr || g_pplayer->m_ptable->m_pcv == nullptr)
+   {
+      PLOGE << "RunScript: no table is being played";
+      return;
+   }
+   // As for a script file the table reads (GetTextFile): CreateObject of a plugin's object makes that object
+   const string text = VPXPluginAPIImpl::GetInstance().ApplyScriptCOMObjectOverrides(script);
+   g_pplayer->m_ptable->m_pcv->RunScriptText(text.c_str());
+}
+
+
+//
 
 VPXPluginAPIImpl& VPXPluginAPIImpl::GetInstance()
 {
@@ -671,6 +686,8 @@ VPXPluginAPIImpl::VPXPluginAPIImpl() : m_apiThread(std::this_thread::get_id())
    m_api.UpdateTexture = UpdateTexture;
    m_api.GetTextureInfo = GetTextureInfo;
    m_api.DeleteTexture = DeleteTexture;
+
+   m_api.RunScript = RunScript;
 
    m_vpxPlugin = MsgPI::MsgPluginManager::GetInstance().RegisterPlugin("vpx"s, "VPX"s, "Visual Pinball X"s, ""s, ""s, "https://github.com/vpinball/vpinball"s,  //
       [](const uint32_t, const MsgPluginAPI*) { /* Load: nothing to do */ }, //

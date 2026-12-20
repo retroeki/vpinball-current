@@ -1665,6 +1665,18 @@ void CodeViewer::EvaluateScriptStatement(const char * const szScript)
    delete[] wzScript;
 }
 
+void CodeViewer::RunScriptText(const char * const szScript)
+{
+   if (m_pScriptParse == nullptr)
+      return;
+   WCHAR * const wzScript = MakeWide(szScript);
+
+   EXCEPINFO exception = {};
+   m_pScriptParse->ParseScriptText(wzScript, 0, 0, 0, CONTEXTCOOKIE_NORMAL, 0, SCRIPTTEXT_ISVISIBLE, nullptr, &exception);
+
+   delete[] wzScript;
+}
+
 void CodeViewer::AddToDebugOutput(const string &szText)
 {
 #ifndef __STANDALONE__
