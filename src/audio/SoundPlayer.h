@@ -29,6 +29,7 @@ public:
    void SetPosition(float pos);
 
    bool IsPlaying() const;
+   int GetLoopCount() const { return m_loopCount; }
 
    void SetMainVolume(float backglassVolume, float playfieldVolume);
    void SetVolume(float volume);

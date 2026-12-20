@@ -11,6 +11,7 @@
 #include "plugins/MsgPluginManager.h"
 
 #include <dlfcn.h>  // VPinballGenerateNVRAM: dlopen libpinmame.so for headless NVRAM gen
+#include <atomic>
 
 SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv)
 {
@@ -220,6 +221,11 @@ VPINBALLAPI VPINBALL_STATUS VPinballSoftPause()
 VPINBALLAPI VPINBALL_STATUS VPinballSoftResume()
 {
    return VPinballLib::VPinballLib::Instance().SoftResume();
+}
+
+VPINBALLAPI VPINBALL_STATUS VPinballRefreshPlugins()
+{
+   return VPinballLib::VPinballLib::Instance().RefreshPlugins();
 }
 
 VPINBALLAPI VPINBALL_STATUS VPinballPushKeyEvent(int scancode, int pressed)
@@ -593,6 +599,7 @@ typedef int  (*pm_run_t)(const char*);   // returns PINMAME_STATUS; OK == 0
 typedef void (*pm_stop_t)();
 typedef int  (*pm_isrunning_t)();
 typedef int  (*pm_changednvram_t)(PmNvramState*);
+typedef void (*pm_setint_t)(int);       // PinmameSetHandleKeyboard, PinmameSetHandleMechanics, PinmameSetSoundMode
 typedef uint64_t (*pm_hwgen_t)();        // returns PINMAME_HARDWARE_GEN (enum : uint64_t); 0 when not running
 
 constexpr uint64_t PM_GEN_WPC_ANY = 0xFF; // PINMAME_HARDWARE_GEN_WPCALPHA_1 .. PINMAME_HARDWARE_GEN_WPC95
@@ -608,6 +615,27 @@ constexpr uint64_t PM_GEN_WPC_ANY = 0xFF; // PINMAME_HARDWARE_GEN_WPCALPHA_1 .. 
 // the launcher table lock), so plain statics are safe.
 static bool g_romLoadFatal = false;
 static std::string g_romLoadMissing;
+// Set from another thread by VPinballSetGenerateNVRAMCancelled to end a boot early (iOS: CANCEL
+// on the loading screen). Android never sets it: cancelling there kills the engine process.
+static std::atomic<bool> g_genCancelled { false };
+
+// libpinmame: Android loads libpinmame.so; on iOS it is linked into this library, so its
+// functions are looked up in-process and there is nothing to close.
+static void* OpenPinmame()
+{
+#if defined(__APPLE__)
+   return RTLD_DEFAULT;
+#else
+   return dlopen("libpinmame.so", RTLD_NOW | RTLD_GLOBAL);
+#endif
+}
+
+static void ClosePinmame(void* lib)
+{
+#if !defined(__APPLE__)
+   dlclose(lib);
+#endif
+}
 
 static void PmGenLog(int logLevel, const char* format, va_list args, void* /*userData*/)
 {
@@ -657,7 +685,7 @@ VPINBALLAPI int VPinballGenerateNVRAM(const char* romName, const char* pinmamePa
    g_romLoadFatal = false;
    g_romLoadMissing.clear();
 
-   void* lib = dlopen("libpinmame.so", RTLD_NOW | RTLD_GLOBAL);
+   void* lib = OpenPinmame();
    if (!lib) {
       PLOGE.printf("VPinballGenerateNVRAM: dlopen(libpinmame.so) failed: %s", dlerror());
       return 0;
@@ -671,13 +699,13 @@ VPINBALLAPI int VPinballGenerateNVRAM(const char* romName, const char* pinmamePa
    auto HardwareGen  = (pm_hwgen_t)       dlsym(lib, "PinmameGetHardwareGen");  // optional: WPC stop rule
    if (!SetConfig || !Run || !Stop) {
       PLOGE.printf("VPinballGenerateNVRAM: missing libpinmame symbols");
-      dlclose(lib);
+      ClosePinmame(lib);
       return 0;
    }
 
    if (IsRunning && IsRunning()) {
       PLOGE.printf("VPinballGenerateNVRAM: PinMAME already running; aborting (rom=%s)", romName);
-      dlclose(lib);
+      ClosePinmame(lib);
       return 0;
    }
 
@@ -697,13 +725,21 @@ VPINBALLAPI int VPinballGenerateNVRAM(const char* romName, const char* pinmamePa
       }
    }
    SetConfig(&cfg);
+   // libpinmame's start-up values. A table's script can change them (Controller.HandleMechanics),
+   // and where the engine outlives a table (iOS) that would carry over to this boot.
+   if (auto SetHandleKeyboard = (pm_setint_t)dlsym(lib, "PinmameSetHandleKeyboard"))
+      SetHandleKeyboard(0);
+   if (auto SetHandleMechanics = (pm_setint_t)dlsym(lib, "PinmameSetHandleMechanics"))
+      SetHandleMechanics(0xFF);
+   if (auto SetSoundMode = (pm_setint_t)dlsym(lib, "PinmameSetSoundMode"))
+      SetSoundMode(0);                    // PINMAME_SOUND_MODE_DEFAULT
 
    PLOGI.printf("VPinballGenerateNVRAM: headless boot rom=%s path=%s maxSeconds=%d", romName, pinmamePath, maxSeconds);
    const int status = Run(romName);
    if (status != 0) {                     // != PINMAME_STATUS_OK
       PLOGE.printf("VPinballGenerateNVRAM: PinmameRun failed status=%d rom=%s", status, romName);
       Stop();                             // no-op if no game thread
-      dlclose(lib);
+      ClosePinmame(lib);
       // GAME_NOT_FOUND (2): the rom name isn't a real PinMAME driver (e.g. a vpx
       // cGameName that doesn't map to a romset) — permanent, so signal the caller
       // to mark it no-NVRAM and never retry. Other failures (config/already-running)
@@ -775,6 +811,9 @@ VPINBALLAPI int VPinballGenerateNVRAM(const char* romName, const char* pinmamePa
       // no-NVRAM probe window. The caller surfaces this as a "corrupt ROM" warning.
       if (g_romLoadFatal)
          break;
+      // Cancelled: the .nv PinMAME writes on Stop may be half set up; the caller deletes it.
+      if (g_genCancelled)
+         break;
       // PinmameRun flips the running flag to 2 ("Starting") synchronously, BEFORE the
       // game thread has loaded the ROM and built the machine's memory map. PinMAME's
       // own guard is only `if (!_isRunning)`, which passes while state==2, so polling
@@ -838,15 +877,24 @@ VPINBALLAPI int VPinballGenerateNVRAM(const char* romName, const char* pinmamePa
    if (buf)
       free(buf);
 
-   PLOGI.printf("VPinballGenerateNVRAM: stopping after %dms (sawNvram=%d noNvram=%d romFatal=%d peak=%d lastBurstMs=%d hwGen=0x%llx wpcSet=%d wpcSettled=%d) rom=%s",
-                elapsedMs, (int)sawNvram, (int)noNvram, (int)g_romLoadFatal, peak, lastBurstMs,
+   const bool cancelled = g_genCancelled;
+   PLOGI.printf("VPinballGenerateNVRAM: stopping after %dms (sawNvram=%d noNvram=%d romFatal=%d cancelled=%d peak=%d lastBurstMs=%d hwGen=0x%llx wpcSet=%d wpcSettled=%d) rom=%s",
+                elapsedMs, (int)sawNvram, (int)noNvram, (int)g_romLoadFatal, (int)cancelled, peak, lastBurstMs,
                 (unsigned long long)hwGen, wpcSet, (int)wpcSettled, romName);
    Stop();                                // joins emulation thread -> flushes <rom>.nv
-   dlclose(lib);
+   ClosePinmame(lib);
    // 3 = ROM_INCOMPLETE: required ROM files are missing/corrupt (PinMAME could
    // not run the game). Distinct from 1 (ran; .nv may or may not exist) so the
    // caller can warn the user instead of marking the ROM no-NVRAM.
-   return g_romLoadFatal ? 3 : 1;
+   if (g_romLoadFatal)
+      return 3;
+   // 4 = cancelled before the NVRAM settled.
+   return cancelled ? 4 : 1;
+}
+
+VPINBALLAPI void VPinballSetGenerateNVRAMCancelled(int cancelled)
+{
+   g_genCancelled = cancelled != 0;
 }
 
 VPINBALLAPI const char* VPinballGetLastRomLoadError()

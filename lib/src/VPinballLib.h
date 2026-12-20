@@ -98,6 +98,7 @@ public:
    VPINBALL_STATUS Resume();
    VPINBALL_STATUS SoftPause();   // Pause game logic only, keep rendering for live settings preview
    VPINBALL_STATUS SoftResume();
+   VPINBALL_STATUS RefreshPlugins();
    // Direct-path key event injection. Used by the Android in-game service-menu
    // overlay: the synthetic-key round-trip through SDL's event queue + our own
    // m_eventQueue + the game-loop pump is lossy under load (observed as "some

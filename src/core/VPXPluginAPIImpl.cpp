@@ -352,6 +352,29 @@ IDispatch* VPXPluginAPIImpl::CreateCOMPluginObject(const string& classId)
 ///////////////////////////////////////////////////////////////////////////////
 // Settings API
 
+// A plugin reads its settings once, when it loads. On Android the engine runs in a process
+// started for each table, so that is always after the app wrote them; on iOS the engine lives
+// as long as the app, so the app calls this (through VPinballRefreshPlugins) after writing.
+void VPXPluginAPIImpl::ReloadPluginSettings()
+{
+   if (g_pplayer || !g_pvp)
+      return;
+   Settings& settings = g_pvp->m_settings;
+   for (const PluginSetting& ps : m_pluginSettings)
+   {
+      MsgSettingDef* def = ps.setting;
+      if (def == nullptr)
+         continue;
+      switch (def->type)
+      {
+      case MSGPI_SETTING_TYPE_FLOAT: def->floatDef.Set(settings.GetFloat(ps.propId)); break;
+      case MSGPI_SETTING_TYPE_INT: def->intDef.Set(settings.GetInt(ps.propId)); break;
+      case MSGPI_SETTING_TYPE_BOOL: def->boolDef.Set(settings.GetBool(ps.propId)); break;
+      case MSGPI_SETTING_TYPE_STRING: def->stringDef.Set(settings.GetString(ps.propId).c_str()); break;
+      }
+   }
+}
+
 void VPXPluginAPIImpl::UpdateSetting(const std::string& pluginId, MsgPI::MsgPluginManager::SettingAction action, MsgSettingDef* settingDef)
 {
    if (action == MsgPI::MsgPluginManager::SettingAction::UnregisterAll)

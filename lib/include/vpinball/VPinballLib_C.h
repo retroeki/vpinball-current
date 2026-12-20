@@ -122,6 +122,7 @@ VPINBALLAPI VPINBALL_STATUS VPinballPause();
 VPINBALLAPI VPINBALL_STATUS VPinballResume();
 VPINBALLAPI VPINBALL_STATUS VPinballSoftPause();   // Pause game logic only, keep rendering
 VPINBALLAPI VPINBALL_STATUS VPinballSoftResume();
+VPINBALLAPI VPINBALL_STATUS VPinballRefreshPlugins(); // Between tables: plugins re-read their settings; enabled ones load
 // Direct-path key event injection — bypasses SDL's event queue so every call
 // lands deterministically. scancode is an SDL_Scancode value (e.g. 36 for '7',
 // 77 for End). pressed: non-zero = key down, zero = key up.
@@ -217,8 +218,13 @@ VPINBALLAPI int VPinballGetTournamentState(int* locked, int* underway, uint32_t*
 // emulator ran, 0 on failure (libpinmame or ROM not found, or already running),
 // 2 if the ROM name is not a real PinMAME driver (GAME_NOT_FOUND), or 3 if the
 // romset is incomplete/corrupt (required ROM files missing — see
-// VPinballGetLastRomLoadError).
+// VPinballGetLastRomLoadError), or 4 if it was cancelled (see below).
 VPINBALLAPI int VPinballGenerateNVRAM(const char* romName, const char* pinmamePath, int maxSeconds);
+
+// Nonzero ends a VPinballGenerateNVRAM boot that is running, or the next one, early: it stops
+// within one poll and returns 4, and the <rom>.nv PinMAME wrote is not set up (delete it). Set it
+// back to 0 before the next boot. Safe from any thread.
+VPINBALLAPI void VPinballSetGenerateNVRAMCancelled(int cancelled);
 
 // Comma-joined list of ROM files PinMAME reported missing during the most recent
 // VPinballGenerateNVRAM boot (empty string if none). Valid until the next

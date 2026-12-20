@@ -714,6 +714,20 @@ void AudioPlayer::SetPaused(bool paused)
    }
 }
 
+void AudioPlayer::LogPlaying(const char* when) const
+{
+   int playing = 0;
+   for (const auto& [sound, players] : m_soundPlayers)
+      for (const auto& player : players)
+         if (player && player->IsPlaying())
+         {
+            playing++;
+            PLOGI << "Audio [" << when << "]: playing '" << (sound ? sound->GetName() : string()) << "' loops=" << player->GetLoopCount();
+         }
+   PLOGI << "Audio [" << when << "]: " << playing << " table sound(s) playing, " << m_audioStreams.size() << " stream(s) open, music "
+         << (IsMusicPlaying() ? "playing" : "stopped");
+}
+
 void AudioPlayer::SetMainVolume(float backglassVolume, float playfieldVolume)
 {
    m_backglassVolume = backglassVolume;

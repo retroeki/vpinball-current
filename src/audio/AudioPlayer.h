@@ -75,6 +75,7 @@ public:
    // Pause / resume the underlying miniaudio devices (maps to SDL_PauseAudioStreamDevice).
    // Called from the lifecycle path so Android can freeze the process when the app is backgrounded.
    void SetPaused(bool paused);
+   void LogPlaying(const char* when) const; // Diagnostics: the table sounds and streams playing now
 
    // Audio stream, directly forwarded to audio device, respecting channel assignment, applying backglass global volume
    using AudioStreamID = std::shared_ptr<class AudioStreamPlayer>; // opaque pointer as objects are always owned by AudioPlayer without any public API

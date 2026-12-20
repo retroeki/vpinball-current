@@ -41,6 +41,7 @@ public:
       MsgSettingDef* setting;
    };
    const vector<PluginSetting>& GetPluginSettings() const { return m_pluginSettings; }
+   void ReloadPluginSettings(); // Mobile: copy the current settings into the loaded plugins' cached values (no player running)
 
    void OnGameStart();
    void UpdateDMDSource(Flasher* flasher, bool isAdd);

@@ -1227,6 +1227,8 @@ VPINBALL_STATUS VPinballLib::SoftPause()
 
    // Only pause the game logic - keep rendering so live settings preview works
    g_pplayer->SetPlayState(false);
+   if (g_pplayer->m_audioPlayer)
+      g_pplayer->m_audioPlayer->LogPlaying("SoftPause");
 
    return VPINBALL_STATUS_SUCCESS;
 }
@@ -1237,9 +1239,26 @@ VPINBALL_STATUS VPinballLib::SoftResume()
       return VPINBALL_STATUS_FAILURE;
 
    PLOGI << "SoftResume: Resuming game logic";
+   if (g_pplayer->m_audioPlayer)
+      g_pplayer->m_audioPlayer->LogPlaying("SoftResume, before");
 
    g_pplayer->SetPlayState(true);
 
+   return VPINBALL_STATUS_SUCCESS;
+}
+
+VPINBALL_STATUS VPinballLib::RefreshPlugins()
+{
+   // Only between tables: a running table's plugins keep what they started with.
+   if (g_pplayer)
+      return VPINBALL_STATUS_FAILURE;
+   VPXPluginAPIImpl::GetInstance().ReloadPluginSettings();
+   for (const auto& plugin : MsgPI::MsgPluginManager::GetInstance().GetPlugins()) {
+      if (!plugin->IsLoaded() && LoadValueBool("Plugin."s + plugin->m_id, "Enable", false)) {
+         PLOGI << "RefreshPlugins: loading " << plugin->m_id;
+         plugin->Load(&MsgPI::MsgPluginManager::GetInstance().GetMsgAPI());
+      }
+   }
    return VPINBALL_STATUS_SUCCESS;
 }
 
