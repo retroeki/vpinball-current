@@ -112,6 +112,7 @@ public:
    // points the bgfx swapchain at it and sizes the backbuffer to width x height.
    // The caller owns the window reference and releases it after clearing.
    VPINBALL_STATUS SetReplayExportSurface(void* nativeWindow, int width, int height);
+   VPINBALL_STATUS SetReplayExportFrameCallback(VPinballReplayFrameCallback callback);
    // Called from the Android PowerManager.OnThermalStatusChangedListener so the stats overlay can surface the current thermal state.
    VPINBALL_STATUS SetThermalStatus(int status);
    // Called from Android's ACTION_BATTERY_CHANGED receiver (EXTRA_TEMPERATURE / 10).

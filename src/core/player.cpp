@@ -2343,6 +2343,8 @@ void Player::PrepareFrame()
    m_logicProfiler.EnterProfileSection(FrameProfiler::PROFILE_PREPARE_FRAME);
 
    m_overall_frames++; // This causes the next VPinMame <-> VPX sync to update light status which can be heavy since it needs to perform PWM integration of all lights
+   if (m_replayPlayer)
+      m_replayPlayer->OnFramePrepared(m_overall_frames); // replay export: is this frame one of the video's
    m_LastKnownGoodCounter++;
    m_startFrameTick = usec();
    

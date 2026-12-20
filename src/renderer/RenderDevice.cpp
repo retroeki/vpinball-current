@@ -280,6 +280,24 @@ int g_replayExportWidth = 0;
 int g_replayExportHeight = 0;
 #endif
 
+#if BX_PLATFORM_IOS
+// Replay export (iOS): the host's frame sink. While set, the render loop asks
+// bgfx for a screenshot of every frame it presents; Metal reads it back
+// synchronously at the end of that frame and tBGFXCallback::screenShot hands
+// the BGRA pixels to the sink on the render thread, so the host encodes each
+// frame before the next one is submitted. Only frames that advance the replay by
+// one export step are read back (g_replayExportCaptureFrameNo), so none is lost or
+// doubled and the video is exactly the window long. Android renders into a
+// MediaCodec surface instead (g_replayExportNwh). Set through
+// VPinballLib::SetReplayExportFrameCallback.
+std::atomic<void (*)(const void* pixels, int width, int height, int stride)> g_replayExportFrameSink { nullptr }; // VPinballReplayFrameCallback
+static constexpr const char* REPLAY_EXPORT_CAPTURE = "<replay-export-frame>";
+// The prepared frame's number when it shows a replay export step (core/replay/ReplayPlayer.cpp).
+extern std::atomic<unsigned int> g_replayExportCaptureFrameNo;
+// Frames handed to the sink since it was set (logged as it is cleared, VPinballLib.cpp).
+std::atomic<unsigned int> g_replayExportFramesDelivered { 0 };
+#endif
+
 #elif defined(ENABLE_OPENGL)
 #include "typedefs3D.h"
 #include "TextureManager.h"
@@ -663,6 +681,19 @@ void RenderDevice::tBGFXCallback::traceVargs(const char* _filePath, uint16_t _li
 
 void RenderDevice::tBGFXCallback::screenShot(const char* _filePath, uint32_t _width, uint32_t _height, uint32_t _pitch, const void* _data, uint32_t _size, bool _yflip)
 {
+#if BX_PLATFORM_IOS
+   // A replay export frame (see g_replayExportFrameSink): Metal's capture is the
+   // swapchain's BGRA, top row first, which is what the host's encoder takes.
+   if (strcmp(_filePath, REPLAY_EXPORT_CAPTURE) == 0)
+   {
+      if (auto sink = g_replayExportFrameSink.load())
+      {
+         sink(_data, static_cast<int>(_width), static_cast<int>(_height), static_cast<int>(_pitch));
+         g_replayExportFramesDelivered++;
+      }
+      return;
+   }
+#endif
    // Check if this is a ScoreView capture request (marker filename)
    if (VPinballLib::VPinballLib::Instance().IsScoreViewCapture(_filePath))
    {
@@ -1264,6 +1295,9 @@ void RenderDevice::RenderThread(RenderDevice* rd, const bgfx::Init& initReq)
          #if VPX_PERF_SESSION_DIAG
          uint32_t perfLmDraws = 0, perfLmTris = 0; // lightmap draws issued by the frame being submitted (parts/primitive.cpp)
          #endif
+         #if BX_PLATFORM_IOS
+         bool replayExportCapture = false; // this frame advances the replay export by one step
+         #endif
          // lock prepared frame and submit it
          {
             #ifdef MSVC_CONCURRENCY_VIEWER
@@ -1300,6 +1334,13 @@ void RenderDevice::RenderThread(RenderDevice* rd, const bgfx::Init& initReq)
                bgfx::reset(backBufferWidth, backBufferHeight, init.resolution.reset | (gpuVSync ? BGFX_RESET_VSYNC : BGFX_RESET_NONE), init.resolution.formatColor);
                rd->m_outputWnd[0]->GetBackBuffer()->SetSize(backBufferWidth, backBufferHeight);
             }
+            #if BX_PLATFORM_IOS
+            // The logic thread cannot prepare a frame while we hold m_frameMutex: this is the frame's number
+            // 0 is "no step": frames flipped before the first PrepareFrame (the loading
+            // screen while shaders compile) also have m_overall_frames 0 and must not match.
+            const unsigned int exportFrameNo = g_replayExportCaptureFrameNo.load();
+            replayExportCapture = g_replayExportFrameSink.load() && exportFrameNo != 0 && exportFrameNo == g_pplayer->m_overall_frames;
+            #endif
             const uint64_t encodeStartUs = usec();
             rd->SubmitRenderFrame();
             g_vpxPerfVpxEncodeUs.store(static_cast<uint32_t>(usec() - encodeStartUs), std::memory_order_relaxed);
@@ -1364,6 +1405,12 @@ void RenderDevice::RenderThread(RenderDevice* rd, const bgfx::Init& initReq)
 #endif
             #if VPX_PERF_SESSION_DIAG
             const uint64_t perfFlipStartUs = usec();
+            #endif
+            #if BX_PLATFORM_IOS
+            // Replay export: read this frame back for the host's encoder (it
+            // arrives in tBGFXCallback::screenShot during Flip's bgfx::frame)
+            if (replayExportCapture)
+               bgfx::requestScreenShot(BGFX_INVALID_HANDLE, REPLAY_EXPORT_CAPTURE);
             #endif
             rd->Flip();
             #if VPX_PERF_SESSION_DIAG

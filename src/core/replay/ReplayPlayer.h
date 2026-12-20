@@ -33,6 +33,8 @@ public:
 
    // Called once per frame from Player::UpdateGameLogic instead of the physics update.
    void Update();
+   // Player::PrepareFrame, under the frame mutex: latches whether frame [frameNo] shows an export step
+   void OnFramePrepared(unsigned int frameNo);
 
    // Watch-mode overlay, drawn from LiveUI::RenderUI inside an active ImGui
    // frame: the blinking pixel "R" rewatch indicator. Exports render clean —
@@ -75,6 +77,8 @@ private:
    double m_stepMs = 1000.0 / 60.0;
    double m_exportAccumMs = 0.0;
    unsigned int m_lastSeenFrame = 0xFFFFFFFFu;
+   unsigned int m_exportSteps = 0; // export frames stepped (the first, at the window start, included)
+   unsigned int m_exportLatched = 0; // prepared frames latched for the iOS frame sink
    uint32_t m_windowStartMs = 0, m_windowEndMs = 0;
    bool m_finished = false;
 

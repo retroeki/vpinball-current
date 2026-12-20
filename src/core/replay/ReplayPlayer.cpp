@@ -16,9 +16,23 @@
 
 ReplayPlayer *ReplayPlayer::s_instance = nullptr;
 
+// Export mode: the number (Player::m_overall_frames) of the frame that will show the
+// replay's latest fixed step, set by Update on the logic thread.
+static std::atomic<unsigned int> s_exportStepFrameNo { 0 };
+
+// Export mode: the prepared frame's number when it shows a step of its own, else 0. Latched
+// in OnFramePrepared under the render device's frame mutex, which the render thread holds
+// as it submits that frame, so the iOS frame sink (RenderDevice.cpp) reads it race-free.
+// A frame without a step of its own (before the first step, after the window's end) is not
+// read back, and the video is exactly the window long.
+std::atomic<unsigned int> g_replayExportCaptureFrameNo { 0 };
+
 ReplayPlayer::ReplayPlayer(Player *player, const std::string &path)
    : m_player(player)
 {
+   // A new session counts frames from 0 again: drop the last export's frame numbers
+   s_exportStepFrameNo.store(0);
+   g_replayExportCaptureFrameNo.store(0);
    m_loaded = m_data.Load(path);
    if (m_loaded)
    {
@@ -565,6 +579,16 @@ void ReplayPlayer::ApplyStateSnapshot(const ReplayData::StateSnapshot &snapshot)
       SetReplayStateField(m_stateFields[i], snapshot.values[i]);
 }
 
+void ReplayPlayer::OnFramePrepared(unsigned int frameNo)
+{
+   if (!m_exportMode)
+      return;
+   const bool step = s_exportStepFrameNo.load() == frameNo;
+   g_replayExportCaptureFrameNo.store(step ? frameNo : 0u);
+   if (step)
+      m_exportLatched++;
+}
+
 void ReplayPlayer::Update()
 {
    if (!m_loaded)
@@ -582,16 +606,20 @@ void ReplayPlayer::Update()
          if (m_lastSeenFrame != 0xFFFFFFFFu)
             m_exportAccumMs += m_stepMs;
          m_lastSeenFrame = m_player->m_overall_frames;
+         m_exportSteps++;
       }
       const double exportT = (double)m_windowStartMs + m_exportAccumMs;
       if (exportT >= (double)m_windowEndMs)
       {
          m_finished = true;
-         PLOGI << "ReplayPlayer: export window complete (" << (m_windowEndMs - m_windowStartMs) << "ms), stopping session";
+         PLOGI << "ReplayPlayer: export window complete (" << (m_windowEndMs - m_windowStartMs) << "ms, " << (m_exportSteps - 1) << " steps, "
+               << m_exportLatched << " frames latched), stopping session";
          m_player->SetCloseState(Player::CS_STOP_PLAY);
          return;
       }
       t = (uint32_t)exportT;
+      // The next PrepareFrame increments m_overall_frames: that frame shows time t
+      s_exportStepFrameNo.store(m_player->m_overall_frames + 1);
       if (!m_started)
       { // fast-forward cursors to the window start on the first frame
          m_started = true;

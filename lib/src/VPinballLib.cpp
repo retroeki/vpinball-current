@@ -28,6 +28,12 @@ extern int g_replayExportWidth;
 extern int g_replayExportHeight;
 #endif
 
+#if defined(__APPLE__) && TARGET_OS_IOS
+// Replay export frame sink (iOS), defined in src/renderer/RenderDevice.cpp
+extern std::atomic<VPinballReplayFrameCallback> g_replayExportFrameSink;
+extern std::atomic<unsigned int> g_replayExportFramesDelivered;
+#endif
+
 #ifdef ENABLE_BGFX
 #include "bgfx/bgfx.h"
 #endif
@@ -1267,6 +1273,18 @@ VPINBALL_STATUS VPinballLib::SetReplayExportSurface(void* nativeWindow, int widt
    ::g_replayExportNwh = nativeWindow;
    return VPINBALL_STATUS_SUCCESS;
 #else
+   return VPINBALL_STATUS_FAILURE;
+#endif
+}
+
+VPINBALL_STATUS VPinballLib::SetReplayExportFrameCallback(VPinballReplayFrameCallback callback)
+{
+#if defined(__APPLE__) && TARGET_OS_IOS
+   PLOGI << "SetReplayExportFrameCallback: " << (callback ? "set" : "cleared") << " (" << ::g_replayExportFramesDelivered.exchange(0) << " frames delivered)";
+   ::g_replayExportFrameSink.store(callback);
+   return VPINBALL_STATUS_SUCCESS;
+#else
+   (void)callback;
    return VPINBALL_STATUS_FAILURE;
 #endif
 }

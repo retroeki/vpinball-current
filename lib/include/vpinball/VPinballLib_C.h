@@ -130,6 +130,14 @@ VPINBALLAPI VPINBALL_STATUS VPinballPushKeyEvent(int scancode, int pressed);
 // input Surface), or null to clear. Set before loading the export playback
 // session; the renderer then targets it at width x height. Android only.
 VPINBALLAPI VPINBALL_STATUS VPinballSetReplayExportSurface(void* nativeWindow, int width, int height);
+// Replay export frames (iOS): while a sink is set, every frame the player
+// presents is read back and handed to it on the render thread, as BGRA pixels
+// (width x height, stride bytes per row, top row first), before the next frame
+// is submitted, so a slow sink paces the render. The pixels are only valid
+// during the call. Set before loading the export playback session; null clears.
+// iOS only (Android renders into VPinballSetReplayExportSurface's window).
+typedef void (*VPinballReplayFrameCallback)(const void* pixels, int width, int height, int stride);
+VPINBALLAPI VPINBALL_STATUS VPinballSetReplayExportFrameCallback(VPinballReplayFrameCallback callback);
 VPINBALLAPI VPINBALL_STATUS VPinballSetThermalStatus(int status);
 VPINBALLAPI VPINBALL_STATUS VPinballSetBatteryTempC(float tempC);
 VPINBALLAPI VPINBALL_STATUS VPinballSetBloomStrength(float strength);

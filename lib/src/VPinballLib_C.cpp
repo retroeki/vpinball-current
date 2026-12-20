@@ -232,6 +232,11 @@ VPINBALLAPI VPINBALL_STATUS VPinballSetReplayExportSurface(void* nativeWindow, i
    return VPinballLib::VPinballLib::Instance().SetReplayExportSurface(nativeWindow, width, height);
 }
 
+VPINBALLAPI VPINBALL_STATUS VPinballSetReplayExportFrameCallback(VPinballReplayFrameCallback callback)
+{
+   return VPinballLib::VPinballLib::Instance().SetReplayExportFrameCallback(callback);
+}
+
 VPINBALLAPI VPINBALL_STATUS VPinballSetThermalStatus(int status)
 {
    return VPinballLib::VPinballLib::Instance().SetThermalStatus(status);
