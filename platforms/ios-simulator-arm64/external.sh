@@ -25,12 +25,13 @@ echo ""
 NUM_PROCS=$(sysctl -n hw.ncpu)
 
 mkdir -p "external/ios-simulator-arm64/${BUILD_TYPE}"
+VPX_ROOT="$(pwd)"
 cd "external/ios-simulator-arm64/${BUILD_TYPE}"
 
 #
 # build SDL3, SDL3_image, SDL3_ttf#
 
-SDL3_EXPECTED_SHA="${SDL_SHA}-${SDL_IMAGE_SHA}-${SDL_TTF_SHA}"
+SDL3_EXPECTED_SHA="${SDL_SHA}-${SDL_IMAGE_SHA}-${SDL_TTF_SHA}-ios27orient"
 SDL3_FOUND_SHA="$([ -f SDL3/cache.txt ] && cat SDL3/cache.txt || echo "")"
 
 if [ "${SDL3_EXPECTED_SHA}" != "${SDL3_FOUND_SHA}" ]; then
@@ -44,6 +45,9 @@ if [ "${SDL3_EXPECTED_SHA}" != "${SDL3_FOUND_SHA}" ]; then
    tar xzf SDL-${SDL_SHA}.tar.gz
    mv SDL-${SDL_SHA} SDL
    cd SDL
+   # iOS 27 fixes to the window and display orientation (statusBarOrientation is always
+   # unknown there; from upstream SDL, see the patch file).
+   sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/sdl-ios27-orientation.patch" | patch -p1
    cmake \
       -DSDL_SHARED=OFF \
       -DSDL_STATIC=ON \
