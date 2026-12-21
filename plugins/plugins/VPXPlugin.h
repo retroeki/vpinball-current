@@ -276,4 +276,9 @@ typedef struct VPXPluginAPI
    // Thread safe
    void(MSGPIAPI* DeleteTexture)(VPXTexture texture);
 
+   // Scripting (10.9's RunScript, appended last so the members above keep their place)
+   // Runs VBScript text in the running table's global script context (as ExecuteGlobal would), synchronously.
+   // Main thread only. Used by the VPMU plugin to add the SPIKE 2 system script when a table names its game.
+   void(MSGPIAPI* RunScript)(const char* script);
+
 } VPXPluginAPI;

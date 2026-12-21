@@ -76,6 +76,8 @@ private:
    static VPXTextureInfo* GetTextureInfo(VPXTexture texture);
    static void DeleteTexture(VPXTexture texture);
 
+   static void RunScript(const char* script);
+
    // Plugin settings
    void UpdateSetting(const std::string& pluginId, MsgPI::MsgPluginManager::SettingAction action, MsgSettingDef* settingDef);
    vector<PluginSetting> m_pluginSettings;

@@ -1,0 +1,108 @@
+# plugin CMake file to be included in main project CMakelists
+
+# --- VPMU plugin (Stern SPIKE 2 through VPMUnleashed's libvpmu, loaded at run time: see plugins/vpmu/VpmuLib.h) ---
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_C_STANDARD 99)
+
+set(VPMU_PLUGIN_SOURCES
+   plugins/vpmu/common.cpp
+   plugins/vpmu/VPMUPlugin.cpp
+   plugins/vpmu/VpmuLib.cpp
+   plugins/vpmu/MsgAdapter.cpp
+   plugins/vpmu/SystemScript.cpp
+   plugins/vpmu/Controller.cpp
+   plugins/vpmu/ControllerSettings.cpp
+   plugins/vpmu/Game.cpp
+   plugins/vpmu/Games.cpp
+   plugins/vpmu/GameSettings.cpp
+   plugins/vpmu/Rom.cpp
+   plugins/vpmu/Roms.cpp
+   plugins/vpmu/Settings.cpp
+
+   plugins/vpmu/common.h
+   plugins/vpmu/VpmuLib.h
+   plugins/vpmu/MsgAdapter.h
+   plugins/vpmu/SystemScript.h
+   plugins/vpmu/Controller.h
+   plugins/vpmu/ControllerSettings.h
+   plugins/vpmu/Game.h
+   plugins/vpmu/Games.h
+   plugins/vpmu/GameSettings.h
+   plugins/vpmu/Rom.h
+   plugins/vpmu/Roms.h
+   plugins/vpmu/Settings.h
+   plugins/vpmu/libvpmu/libpinmame.h
+)
+
+# The system scripts (spike2.vbs, cgc.vbs), built into the plugin as byte arrays (SystemScript.cpp)
+set(VPMU_SCRIPTS_DIR ${CMAKE_SOURCE_DIR}/plugins/vpmu/scripts)
+set(VPMU_GENERATED_DIR ${CMAKE_BINARY_DIR}/vpmu_generated)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${VPMU_SCRIPTS_DIR}/spike2.vbs ${VPMU_SCRIPTS_DIR}/cgc.vbs)
+set(_vpmu_out "// Written by make/CMakeLists_plugin_VPMU.txt from plugins/vpmu/scripts: do not edit\n#pragma once\n#include <cstddef>\n\nnamespace VPMU::EmbeddedScripts {\n\nstruct Script { const char* system; const char* file; const unsigned char* data; size_t size; };\n\n")
+set(_vpmu_entries "")
+foreach(_vpmu_system spike2 cgc)
+   set(_vpmu_file ${VPMU_SCRIPTS_DIR}/${_vpmu_system}.vbs)
+   file(READ ${_vpmu_file} _vpmu_hex HEX)
+   string(LENGTH "${_vpmu_hex}" _vpmu_len)
+   math(EXPR _vpmu_size "${_vpmu_len} / 2")
+   string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," _vpmu_bytes "${_vpmu_hex}")
+   string(REGEX REPLACE "((0x[0-9a-f][0-9a-f],){24})" "\\1\n   " _vpmu_bytes "${_vpmu_bytes}")
+   string(APPEND _vpmu_out "static const unsigned char ${_vpmu_system}_data[${_vpmu_size}] = {\n   ${_vpmu_bytes}\n};\n\n")
+   string(APPEND _vpmu_entries "   { \"${_vpmu_system}\", \"${_vpmu_system}.vbs\", ${_vpmu_system}_data, ${_vpmu_size} },\n")
+endforeach()
+string(APPEND _vpmu_out "static const Script scripts[] = {\n${_vpmu_entries}   { nullptr, nullptr, nullptr, 0 }\n};\n\n}\n")
+set(_vpmu_header ${VPMU_GENERATED_DIR}/vpmu_system_scripts.h)
+set(_vpmu_old "")
+if(EXISTS ${_vpmu_header})
+   file(READ ${_vpmu_header} _vpmu_old)
+endif()
+if(NOT _vpmu_old STREQUAL _vpmu_out)
+   file(WRITE ${_vpmu_header} "${_vpmu_out}")
+endif()
+
+if(BUILD_SHARED)
+   add_library(VPMUPlugin MODULE ${VPMU_PLUGIN_SOURCES})
+
+   target_include_directories(VPMUPlugin PUBLIC
+      ${CMAKE_SOURCE_DIR}/third-party/include
+      plugins
+      plugins/vpmu
+      ${VPMU_GENERATED_DIR}
+   )
+
+   set_target_properties(VPMUPlugin PROPERTIES
+      PREFIX ""
+      OUTPUT_NAME "plugin-vpmu"
+   )
+   if(PluginPlatform STREQUAL "macos")
+      set_target_properties(VPMUPlugin PROPERTIES SUFFIX ".dylib")
+   endif()
+   if(CMAKE_DL_LIBS)
+      target_link_libraries(VPMUPlugin PUBLIC ${CMAKE_DL_LIBS})
+   endif()
+
+   add_custom_command(TARGET VPMUPlugin POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_SOURCE_DIR}/plugins/vpmu/plugin.cfg" "${PLUGINS_DIR}/vpmu/plugin.cfg"
+      COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:VPMUPlugin>" "${PLUGINS_DIR}/vpmu"
+      COMMAND "${CMAKE_COMMAND}" -E rm "$<TARGET_FILE:VPMUPlugin>"
+   )
+endif()
+
+if(BUILD_STATIC)
+   add_compile_options(-fPIC)
+
+   add_library(VPMUPlugin STATIC ${VPMU_PLUGIN_SOURCES})
+
+   target_include_directories(VPMUPlugin PUBLIC
+      ${CMAKE_SOURCE_DIR}/third-party/include
+      plugins
+      plugins/vpmu
+      ${VPMU_GENERATED_DIR}
+   )
+
+   set_target_properties(VPMUPlugin PROPERTIES
+      PREFIX ""
+      OUTPUT_NAME "plugin-vpmu"
+   )
+endif()

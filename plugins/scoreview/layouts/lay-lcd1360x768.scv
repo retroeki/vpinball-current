@@ -1,0 +1,11 @@
+# Default layout for the 1360x768 LCD of Stern Spike 2 games
+# Drawn as a plain image: on a phone its pixels are too small for dots
+
+Width: 1360
+Height: 768
+Fit: Contain
+
+Visuals:
+	- DMD:
+		Rect: [0,0,1360,768]
+		Size: [1360, 768]

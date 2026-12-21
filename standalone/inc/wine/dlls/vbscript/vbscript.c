@@ -838,8 +838,13 @@ static HRESULT WINAPI VBScript_SetScriptState(IActiveScript *iface, SCRIPTSTATE 
         if(This->state == SCRIPTSTATE_CLOSED)
             return E_UNEXPECTED;
 
+        /* VPX: started before the queued code runs, as Windows' engine is. Code parsed while the table's
+         * script runs (a plugin's RunScript: VPMU adds spike2.vbs when the table names its game) then runs
+         * at once, so the table's next line has it. Queued, it ran after the whole table script, and the
+         * table's SolCallback lines failed before core.vbs existed. Only ParseScriptText reads the state */
+        change_state(This, ss);
         exec_queued_code(This->ctx);
-        break;
+        return S_OK;
     case SCRIPTSTATE_INITIALIZED:
         decrease_state(This, SCRIPTSTATE_INITIALIZED);
         return S_OK;
