@@ -544,6 +544,48 @@ VPINBALLAPI int VPinballGetPlayStats(uint32_t* wallMs, uint32_t* activeMs, uint3
    return 1;
 }
 
+VPINBALLAPI int VPinballSetPlayCheck(const int* addresses, int count, const char* scoreName)
+{
+   std::vector<int> a;
+   if (addresses && count > 0)
+      a.assign(addresses, addresses + std::min(count, 4096));
+   PlayCheckProbe::Configure(a, scoreName ? scoreName : "");
+   return 1;
+}
+
+VPINBALLAPI char* VPinballCopyPlayCheckLog(int* length)
+{
+   if (length) *length = 0;
+   if (!g_pplayer) return nullptr;
+   const std::string log = g_pplayer->m_playCheck.Log();
+   char* out = static_cast<char*>(malloc(log.size() + 1));
+   if (!out) return nullptr;
+   memcpy(out, log.data(), log.size());
+   out[log.size()] = 0;
+   if (length) *length = (int)log.size();
+   return out;
+}
+
+VPINBALLAPI void VPinballFreePlayCheckLog(char* log) { free(log); }
+
+VPINBALLAPI int VPinballGetPlayCheckBeat(uint32_t* ms, char* tail, int maxTail)
+{
+   if (ms) *ms = 0;
+   if (tail && maxTail > 0) tail[0] = 0;
+   if (!g_pplayer) return 0;
+   uint32_t t = 0;
+   std::string s;
+   if (!g_pplayer->m_playCheck.Beat(t, s)) return 0;
+   if (ms) *ms = t;
+   if (tail && maxTail > 0)
+   {
+      const size_t n = std::min(s.size(), (size_t)maxTail - 1);
+      memcpy(tail, s.data(), n);
+      tail[n] = 0;
+   }
+   return 1;
+}
+
 VPINBALLAPI int VPinballGetTournamentState(int* locked, int* underway, uint32_t* blockedCount, uint32_t* startPresses, uint32_t* creditPresses)
 {
    if (locked) *locked = 0;

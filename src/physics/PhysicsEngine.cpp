@@ -679,6 +679,8 @@ void PhysicsEngine::UpdatePhysics()
          g_pplayer->m_playStats.OnPhysicsCycle(anyBallMoving);
       }
 
+      g_pplayer->m_playCheck.OnPhysicsCycle();
+
       //PLOGD << "PT: " << physics_diff_time << ' ' << physics_to_graphic_diff_time << ' ' << (uint32_t)(m_curPhysicsFrameTime/1000) << ' ' << (uint32_t)(initial_time_usec/1000) << ' ' << cur_time_msec;
 
       m_curPhysicsFrameTime = m_nextPhysicsFrameTime; // new cycle, on physics frame boundary

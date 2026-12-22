@@ -59,6 +59,10 @@ set(VPX_SOURCES
    src/core/replay/ReplayGhost.h
    src/core/replay/ReplayPlayer.cpp
    src/core/replay/ReplayPlayer.h
+   src/core/playcheck/PlayCheckRecorder.cpp
+   src/core/playcheck/PlayCheckRecorder.h
+   src/core/playcheck/PlayCheckProbe.cpp
+   src/core/playcheck/PlayCheckProbe.h
    src/core/ReelDmd.cpp
    src/core/ReelDmd.h
    src/core/ReelClassifier.cpp

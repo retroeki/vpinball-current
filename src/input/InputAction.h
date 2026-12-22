@@ -43,6 +43,7 @@ public:
    void SetRepeatPeriod(int delayMs);
 
    const string& GetLabel() const { return m_label; }
+   const string& GetSettingId() const { return m_settingId; }
 
    bool IsNavigationAction() const;
 
