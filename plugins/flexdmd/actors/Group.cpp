@@ -65,7 +65,11 @@ void Group::Draw(Flex::SurfaceGraphics* pGraphics)
 Actor* Group::Get(const string& name)
 {
    if (GetName() == name)
+   {
+      // A returned object carries a reference (ScriptablePlugin.h), as a found child does.
+      AddRef();
       return this;
+   }
 
    if (GetFlexDMD()->GetRuntimeVersion() <= 1008)
    {
