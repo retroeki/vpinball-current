@@ -55,6 +55,7 @@ private:
    bool m_loadTaken = false;
    std::vector<int> m_addresses;
    std::string m_scoreName;
+   bool m_scriptOnly = false;
    int m_scoreState = 0;             // 0 not looked yet, 1 found, -1 not there
    long m_scoreDispId = 0;
    int m_scoreTries = 0;

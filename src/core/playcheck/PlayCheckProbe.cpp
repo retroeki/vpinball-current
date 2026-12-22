@@ -16,6 +16,8 @@ namespace
 std::mutex g_configMutex;
 std::vector<int> g_addresses;
 std::string g_scoreName = "Score";
+// set when the app names the score variable: a table without a ROM, even if a script made a PinMAME controller
+bool g_scriptOnly = false;
 
 // Must match the PinMAME plugin's PinMAMENvramQuery and the host's VPinballNvramQuery.
 struct NvramQuery
@@ -140,6 +142,7 @@ void PlayCheckProbe::Configure(const std::vector<int>& addresses, const std::str
    std::lock_guard<std::mutex> lock(g_configMutex);
    g_addresses = addresses;
    g_scoreName = scoreName.empty() ? "Score" : scoreName;
+   g_scriptOnly = !scoreName.empty();
 }
 
 PlayCheckProbe::~PlayCheckProbe()
@@ -165,6 +168,7 @@ void PlayCheckProbe::Begin()
       std::lock_guard<std::mutex> lock(g_configMutex);
       m_addresses = g_addresses;
       m_scoreName = g_scoreName;
+      m_scriptOnly = g_scriptOnly;
    }
    m_balls.reserve(16);
    m_switches.reserve(64);
@@ -297,6 +301,8 @@ int PlayCheckProbe::FetchNvram(int& isRomTable)
 
 void PlayCheckProbe::Snapshot(const char* tag)
 {
+   if (m_scriptOnly)
+      return;
    std::lock_guard<std::mutex> lock(m_nvMutex);
    int isRom = 0;
    const int n = FetchNvram(isRom);
@@ -314,6 +320,12 @@ void PlayCheckProbe::Snapshot(const char* tag)
 
 void PlayCheckProbe::Tail(std::string& out)
 {
+   if (m_scriptOnly)
+   {
+      // core.vbs can create a PinMAME controller that never runs a ROM; the script holds the scores
+      ReadScriptScores(out);
+      return;
+   }
    int isRom = 0;
    {
       std::lock_guard<std::mutex> lock(m_nvMutex);
