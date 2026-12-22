@@ -73,8 +73,10 @@ MSGPI_EXPORT void MSGPIAPI WMPPluginLoad(const uint32_t sessionId, const MsgPlug
 MSGPI_EXPORT void MSGPIAPI WMPPluginUnload();
 MSGPI_EXPORT void MSGPIAPI UpscaleDMDPluginLoad(const uint32_t sessionId, const MsgPluginAPI* api);
 MSGPI_EXPORT void MSGPIAPI UpscaleDMDPluginUnload();
+#ifdef HAS_VPMU_PLUGIN
 MSGPI_EXPORT void MSGPIAPI VPMUPluginLoad(const uint32_t sessionId, const MsgPluginAPI* api);
 MSGPI_EXPORT void MSGPIAPI VPMUPluginUnload();
+#endif
 
 // Global storage for PUP video source dimensions (updated by PUP plugin during render)
 static std::atomic<int> g_pupVideoSourceWidth{0};
@@ -874,8 +876,10 @@ void VPinballLib::RegisterStaticPlugins()
       { "VNI",           &VNIPluginLoad,           &VNIPluginUnload           },
       { "WMP",           &WMPPluginLoad,           &WMPPluginUnload           },
       { "UpscaleDMD",    &UpscaleDMDPluginLoad,    &UpscaleDMDPluginUnload    },
-      // Last: loads after PinMAME, so its host-message handlers run after PinMAME's (see plugins/vpmu/VPMUPlugin.cpp)
-      { "VPMU",          &VPMUPluginLoad,          &VPMUPluginUnload          }
+#ifdef HAS_VPMU_PLUGIN
+      // Last: loads after PinMAME, so its host-message handlers run after PinMAME's
+      { "VPMU",          &VPMUPluginLoad,          &VPMUPluginUnload          },
+#endif
    };
 
    for (size_t i = 0; i < std::size(plugins); ++i) {
