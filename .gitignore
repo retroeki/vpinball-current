@@ -21,6 +21,9 @@ CMakeLists.txt
 external
 third-party/*
 
+# add-on with its own repository
+/plugins/vpmu/
+
 standalone/inc/wine/dlls/vbscript/parser.tab.h
 standalone/inc/wine/dlls/vbscript/parser.tab.c
 standalone/idl/parser/bin
