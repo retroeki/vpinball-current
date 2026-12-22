@@ -36,6 +36,71 @@ namespace {
    constexpr int STATUS_METHOD_NOT_ALLOWED = 405;
    constexpr int STATUS_CONFLICT = 409;
    constexpr int STATUS_INTERNAL_SERVER_ERROR = 500;
+   constexpr int STATUS_FORBIDDEN = 403;
+
+   // Path safety (iOS security review, 2026-12-20). mg_path_is_sane only rejects "..", but
+   // an absolute path joined onto the root replaces it (std::filesystem's operator/), and
+   // the page route joined the raw URI: anyone on the Wi-Fi could read, write or delete any
+   // file the app can reach. Every path a request names must now resolve inside its root.
+
+   // A relative path with no ".." part. Empty is allowed: it names the root itself.
+   bool IsPlainRelative(const string& p)
+   {
+      if (p.empty())
+         return true;
+      if (p.front() == '/' || p.front() == '\\')
+         return false;
+      const std::filesystem::path path(p);
+      if (path.is_absolute() || path.has_root_name())
+         return false;
+      for (const auto& part : path)
+         if (part == "..")
+            return false;
+      return true;
+   }
+
+   // [candidate] is [root] or inside it, with symlinks resolved as far as both exist.
+   bool IsInside(const std::filesystem::path& candidate, const std::filesystem::path& root)
+   {
+      std::error_code ec;
+      const string c = std::filesystem::weakly_canonical(candidate, ec).generic_string();
+      if (ec)
+         return false;
+      string r = std::filesystem::weakly_canonical(root, ec).generic_string();
+      if (ec || r.empty())
+         return false;
+      while (r.size() > 1 && r.back() == '/')
+         r.pop_back();
+      return c == r || (c.size() > r.size() && c.compare(0, r.size(), r) == 0 && c[r.size()] == '/');
+   }
+
+   // DNS rebinding: a page on another site that points its own name at this address gets
+   // nothing. The app shows the server by its IP address, so the Host is a dotted IPv4
+   // address, an IPv6 literal or localhost, with or without the port.
+   bool IsAddressHost(struct mg_http_message* hm)
+   {
+      const struct mg_str* host = mg_http_get_header(hm, "Host");
+      if (!host || host->len == 0)
+         return false;
+      string h(host->buf, host->len);
+      if (h.front() == '[')
+         return h.find(']') != string::npos;
+      const size_t colon = h.find(':');
+      if (colon != string::npos)
+         h.erase(colon);
+      if (h == "localhost")
+         return true;
+      if (h.empty())
+         return false;
+      int dots = 0;
+      for (char ch : h) {
+         if (ch == '.')
+            ++dots;
+         else if (ch < '0' || ch > '9')
+            return false;
+      }
+      return dots == 3;
+   }
 }
 
 std::mutex WebServer::s_logMutex;
@@ -51,6 +116,11 @@ void WebServer::EventHandler(struct mg_connection *c, int ev, void *ev_data)
 
    if (ev == MG_EV_HTTP_MSG) {
       struct mg_http_message *hm = (struct mg_http_message *) ev_data;
+
+      if (!IsAddressHost(hm)) {
+         mg_http_reply(c, STATUS_FORBIDDEN, "", "Forbidden");
+         return;
+      }
 
       if (mg_match(hm->uri, mg_str("/info"), NULL))
          webServer->Info(c, hm);
@@ -89,7 +159,8 @@ void WebServer::EventHandler(struct mg_connection *c, int ev, void *ev_data)
          std::filesystem::path webBase = std::filesystem::path(g_pvp->m_myPath) / "assets" / "web";
          std::filesystem::path asset = uri.empty() ? webBase / "vpx.html" : webBase / uri;
 
-         if (!uri.empty() && std::filesystem::exists(asset))
+         // Only the page's own files: "//private/..." or "/../.." used to serve any file.
+         if (!uri.empty() && IsPlainRelative(uri) && IsInside(asset, webBase) && std::filesystem::is_regular_file(asset))
             mg_http_serve_file(c, hm, asset.string().c_str(), &opts);
          else
             mg_http_serve_file(c, hm, (webBase / "vpx.html").string().c_str(), &opts);
@@ -315,12 +386,12 @@ void WebServer::Assets(struct mg_connection *c, struct mg_http_message* hm)
    if (uri.length() > 8 && uri.substr(0, 8) == "/assets/") {
       string assetPath = uri.substr(8);
 
-      if (!mg_path_is_sane(mg_str(assetPath.c_str()))) {
+      const std::filesystem::path assetsRoot = std::filesystem::path(g_pvp->m_myPath) / "assets";
+      std::filesystem::path fullPath = assetsRoot / assetPath;
+      if (!IsPlainRelative(assetPath) || !IsInside(fullPath, assetsRoot)) {
          mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
          return;
       }
-
-      std::filesystem::path fullPath = std::filesystem::path(g_pvp->m_myPath) / "assets" / assetPath;
 
       if (std::filesystem::exists(fullPath) && std::filesystem::is_regular_file(fullPath)) {
          struct mg_http_serve_opts opts = {};
@@ -339,7 +410,7 @@ void WebServer::Files(struct mg_connection *c, struct mg_http_message* hm)
    mg_http_get_var(&hm->query, "q", buffer, sizeof(buffer));
 
    string q = buffer;
-   if (!q.empty() && !mg_path_is_sane(mg_str(buffer))) {
+   if (!IsUnderRoot(q)) {
       mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
       return;
    }
@@ -410,7 +481,7 @@ void WebServer::Upload(struct mg_connection *c, struct mg_http_message* hm)
 {
    char q[1024];
    mg_http_get_var(&hm->query, "q", q, sizeof(q));
-   if (*q != '\0' && !mg_path_is_sane(mg_str(q))) {
+   if (!IsUnderRoot(q)) {
       mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
       return;
    }
@@ -418,6 +489,11 @@ void WebServer::Upload(struct mg_connection *c, struct mg_http_message* hm)
    string file;
    if (!ValidatePathParameter(c, hm, "file", file))
       return;
+   // A file name, not a path: the promote below joins it onto the target folder.
+   if (file.find('/') != string::npos || file.find('\\') != string::npos || !IsUnderRoot((std::filesystem::path(q) / file).string())) {
+      mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
+      return;
+   }
 
    char offsetStr[32];
    mg_http_get_var(&hm->query, "offset", offsetStr, sizeof(offsetStr));
@@ -486,6 +562,11 @@ void WebServer::Delete(struct mg_connection *c, struct mg_http_message* hm)
       return;
 
    string path = BuildPrefPath(q.c_str());
+   // Never the root itself ("." or "a/.."): that removed the whole library.
+   if (IsInside(BuildPrefPath(""), path)) {
+      mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
+      return;
+   }
 
    if (std::filesystem::is_regular_file(path)) {
       if (std::filesystem::remove(path.c_str())) {
@@ -496,7 +577,8 @@ void WebServer::Delete(struct mg_connection *c, struct mg_http_message* hm)
          mg_http_reply(c, STATUS_INTERNAL_SERVER_ERROR, "", RESPONSE_INTERNAL_SERVER_ERROR);
    }
    else if (std::filesystem::is_directory(path)) {
-      if (std::filesystem::remove_all(path) != 0) {
+      std::error_code removeEc;
+      if (std::filesystem::remove_all(path, removeEc) != 0 && !removeEc) {
          SetLastUpdate();
          mg_http_reply(c, STATUS_OK, "", RESPONSE_OK);
       }
@@ -526,6 +608,11 @@ void WebServer::Rename(struct mg_connection *c, struct mg_http_message* hm)
    }
 
    std::filesystem::path newFile = oldFile.parent_path() / newName;
+   // A new name in the same folder, never a path (an absolute name replaced the folder).
+   if (newName.find('/') != string::npos || newName.find('\\') != string::npos || !IsInside(newFile, BuildPrefPath(""))) {
+      mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
+      return;
+   }
    if (std::filesystem::exists(newFile)) {
       mg_http_reply(c, STATUS_CONFLICT, "", RESPONSE_CONFLICT);
       return;
@@ -574,7 +661,6 @@ void WebServer::SetRoot(struct mg_connection *c, struct mg_http_message* hm)
 
    nlohmann::json j;
    j["type"] = type;
-   j["path"] = resolved;
    string body = j.dump();
    mg_http_reply(c, STATUS_OK, "Content-Type: application/json\r\n", "%s", body.c_str());
 }
@@ -595,8 +681,8 @@ void WebServer::GetRoot(struct mg_connection *c, struct mg_http_message* hm)
    j["active"] = activeType;
    j["library_available"] = (libPath != nullptr && libPath[0] != '\0');
    j["advanced_available"] = (advPath != nullptr && advPath[0] != '\0');
-   j["library_path"] = libPath ? libPath : "";
-   j["advanced_path"] = advPath ? advPath : "";
+   // No absolute paths: the page never used them, and they told anyone who asked where the
+   // app's container is.
    string body = j.dump();
    mg_http_reply(c, STATUS_OK, "Content-Type: application/json\r\n", "%s", body.c_str());
 }
@@ -606,7 +692,7 @@ void WebServer::Folder(struct mg_connection *c, struct mg_http_message* hm)
    char q[1024];
    mg_http_get_var(&hm->query, "q", q, sizeof(q));
 
-   if (*q == '\0' || !mg_path_is_sane(mg_str(q))) {
+   if (*q == '\0' || !IsUnderRoot(q)) {
       mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
       return;
    }
@@ -627,7 +713,7 @@ void WebServer::Extract(struct mg_connection *c, struct mg_http_message* hm)
    char q[1024];
    mg_http_get_var(&hm->query, "q", q, sizeof(q));
 
-   if (*q == '\0' || !mg_path_is_sane(mg_str(q))) {
+   if (*q == '\0' || !IsUnderRoot(q)) {
       mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
       return;
    }
@@ -703,7 +789,6 @@ void WebServer::LogStream(struct mg_connection *c, struct mg_http_message* hm)
               "Content-Type: text/event-stream\r\n"
               "Cache-Control: no-cache\r\n"
               "Connection: keep-alive\r\n"
-              "Access-Control-Allow-Origin: *\r\n"
               "\r\n");
 
    c->is_resp = 0;
@@ -838,13 +923,18 @@ bool WebServer::ValidatePathParameter(struct mg_connection *c, struct mg_http_me
    char buffer[1024];
    mg_http_get_var(&hm->query, paramName, buffer, sizeof(buffer));
 
-   if (*buffer == '\0' || !mg_path_is_sane(mg_str(buffer))) {
+   if (*buffer == '\0' || !mg_path_is_sane(mg_str(buffer)) || !IsUnderRoot(buffer)) {
       mg_http_reply(c, STATUS_BAD_REQUEST, "", "%s", RESPONSE_BAD_REQUEST);
       return false;
    }
 
    outValue = buffer;
    return true;
+}
+
+bool WebServer::IsUnderRoot(const string& relativePath)
+{
+   return IsPlainRelative(relativePath) && IsInside(BuildPrefPath(relativePath.c_str()), BuildPrefPath(""));
 }
 
 std::filesystem::path WebServer::BuildPrefPath(const char* relativePath)
@@ -883,7 +973,14 @@ bool WebServer::Unzip(const char* pSource)
       if (filename.rfind("__MACOSX", 0) == 0)
          continue;
 
-      std::filesystem::path path = std::filesystem::path(pSource).parent_path() / filename;
+      // Zip-slip: an entry named "../x" or "/x" wrote outside the zip's folder.
+      const std::filesystem::path destDir = std::filesystem::path(pSource).parent_path();
+      std::filesystem::path path = destDir / filename;
+      if (!IsPlainRelative(filename) || !IsInside(path, destDir)) {
+         PLOGE.printf("Skipping unsafe zip entry: %s", filename.c_str());
+         success = false;
+         continue;
+      }
       if (filename.back() == '/')
          std::filesystem::create_directories(path);
       else {
