@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include <atomic>
 #include "renderer/typedefs3D.h"
 #include "renderer/Renderer.h"
 #include "renderer/Window.h"
@@ -135,6 +136,9 @@ public:
    int GetTimerThrottleMs() const { return m_timerThrottleMs; }
    float GetTargetRefreshRate() const { return m_maxFramerate; }
    void SetTargetRefreshRate(float v) { m_maxFramerate = v < 0.f ? m_playfieldWnd->GetRefreshRate() : v == 0.f ? 10000.f : v < 24.f ? 24.f : v; }
+   // What frames are paced to: the target, or less once the device is hot or the game falls behind (UpdateHeatFrameLimit). The target stays the
+   // user's setting, which the in-game settings show and save
+   float GetFrameLimit() const { const float heat = m_heatFrameLimit.load(std::memory_order_relaxed); return heat > 0.f && heat < m_maxFramerate ? heat : m_maxFramerate; }
    bool m_curFrameSyncOnFPS = false;
    bool m_curFrameSyncOnVBlank = false;
    bool m_lastFrameSyncOnVBlank = false;
@@ -147,6 +151,14 @@ private:
    VideoSyncMode m_videoSyncMode = VideoSyncMode::VSM_FRAME_PACING;
    int m_timerThrottleMs = 5;
    float m_maxFramerate = 0.f; // targeted refresh rate in Hz, if larger refresh rate it will limit FPS by uSleep() //!! currently does not work adaptively as it would require IDirect3DDevice9Ex which is not supported on WinXP
+   std::atomic<float> m_heatFrameLimit { 0.f }; // 0: none
+   uint64_t m_lastHeatCheckUs = 0;
+   void WatchGameSpeed(double soundSeconds); // called for each piece of a plugin's sound
+   uint64_t m_speedStartUs = 0, m_speedWindowUs = 0, m_speedLastUs = 0;
+   double m_speedSound = 0.;
+   int m_slowWindows = 0;
+   bool m_gameSlow = false;
+   void UpdateHeatFrameLimit();
    uint64_t m_startFrameTick;  // System time in us when render frame was started (beginning of frame animation then collect,...)
    uint64_t m_lastPrepareStartUs = 0; // Used by the Android fps-cap throttle to space PrepareFrame calls to m_maxFramerate cadence.
    unsigned int m_onPrepareFrameMsgId;

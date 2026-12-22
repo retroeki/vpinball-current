@@ -2022,8 +2022,65 @@ void Player::ProcessOSMessages()
    }
 };
 
+// iOS keeps apps off the fast CPU cores of a warm iPhone, and a game whose machine's CPU is interpreted (iOS has no JIT)
+// can then run slow, its sound with it. An iPhone 16e still keeps up at Fair (1), so only Serious (3) or a
+// game that falls behind counts. Half the frames leave the game the time it needs. Once on, the limit stays
+// until the table closes: going back would heat the device again, and the frame rate would go up and down
+void Player::UpdateHeatFrameLimit()
+{
+#if defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
+   if (m_heatFrameLimit.load(std::memory_order_relaxed) > 0.f || (RuntimeStats::GetThermalStatus() < 3 && !m_gameSlow))
+      return;
+   const uint64_t now = usec();
+   if (now - m_lastHeatCheckUs < 1000000ull)
+      return;
+   m_lastHeatCheckUs = now;
+   int interpreted = 0; // answered by the plugin that runs the table's game
+   const MsgPluginAPI* const msgApi = &MsgPI::MsgPluginManager::GetInstance().GetMsgAPI();
+   const unsigned int msgId = msgApi->GetMsgID("VPINBALL", "GET_CPU_INTERPRETED");
+   msgApi->BroadcastMsg(VPXPluginAPIImpl::GetInstance().GetVPXEndPointId(), msgId, &interpreted);
+   msgApi->ReleaseMsgID(msgId);
+   if (!interpreted)
+      return;
+   m_heatFrameLimit.store(30.f, std::memory_order_relaxed);
+   PLOGI << (m_gameSlow ? "The game falls behind" : "The device is hot") << " (thermal " << RuntimeStats::GetThermalStatus() << "): 30 FPS until the table closes";
+#endif
+}
+
+// iOS can take the fast cores away without reporting any heat, so the game's own speed counts too: a machine that runs
+// at full speed makes a second of sound each second
+void Player::WatchGameSpeed(double soundSeconds)
+{
+#if defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
+   const uint64_t now = usec();
+   if (m_speedStartUs == 0)
+      m_speedStartUs = now;
+   // Not while the machine starts (always slower), nor across a pause
+   if (now - m_speedStartUs < 15000000ull || now - m_speedLastUs > 300000ull)
+   {
+      m_speedWindowUs = now;
+      m_speedSound = 0.;
+      m_slowWindows = 0;
+   }
+   else
+   {
+      m_speedSound += soundSeconds;
+      const double wall = static_cast<double>(now - m_speedWindowUs) * 1e-6;
+      if (wall >= 1.)
+      {
+         m_slowWindows = m_speedSound < 0.95 * wall ? m_slowWindows + 1 : 0;
+         m_gameSlow |= m_slowWindows >= 2;
+         m_speedWindowUs = now;
+         m_speedSound = 0.;
+      }
+   }
+   m_speedLastUs = now;
+#endif
+}
+
 void Player::UpdateGameLogic()
 {
+   UpdateHeatFrameLimit();
    #ifdef MSVC_CONCURRENCY_VIEWER
    //series.write_flag(_T("Sync"));
    span *tagSpan = new span(series, 1, _T("Sync"));
@@ -2615,6 +2672,9 @@ void Player::OnAudioUpdated(const unsigned int msgId, void* userData, void* msgD
    AudioUpdateMsg &msg = *static_cast<AudioUpdateMsg *>(msgData);
    if (me->m_replayRecorder && msg.buffer != nullptr && msg.bufferSize != 0)
       me->m_replayRecorder->OnRomAudio(msg); // record controller PCM (music/callouts)
+   if (msg.buffer != nullptr && msg.sampleRate > 0)
+      me->WatchGameSpeed(static_cast<double>(msg.bufferSize)
+         / (msg.sampleRate * (msg.type == CTLPI_AUDIO_SRC_BACKGLASS_MONO ? 1 : 2) * (msg.format == CTLPI_AUDIO_FORMAT_SAMPLE_INT16 ? 2 : 4)));
    const auto &entry = me->m_audioStreams.find(msg.id.id);
    if (entry != me->m_audioStreams.end() && me->m_audioPlayer->IsOpened(entry->second))
    {

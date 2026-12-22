@@ -440,6 +440,13 @@ void AudioStreamPlayer::Enqueue(const uint8_t* buffer, int length)
    if (m_resync)
    {
       SDL_ClearAudioStream(m_stream);
+      #ifdef __APPLE__
+      SDL_LockAudioStream(m_stream);
+      m_fifo.clear();
+      m_fifoRead = 0;
+      m_playing = false;
+      SDL_UnlockAudioStream(m_stream);
+      #endif
       #ifdef ENABLE_DX9
       m_startTimestamp = msec();
       #else
@@ -449,18 +456,117 @@ void AudioStreamPlayer::Enqueue(const uint8_t* buffer, int length)
       m_resync = false;
       PLOGI << "Audio stream sync was lost and reseted";
    }
+#ifdef __APPLE__
+   SDL_LockAudioStream(m_stream);
+   if (m_fifoRead > 0)
+   {
+      m_fifo.erase(m_fifo.begin(), m_fifo.begin() + static_cast<ptrdiff_t>(m_fifoRead));
+      m_fifoRead = 0;
+   }
+   m_fifo.insert(m_fifo.end(), buffer, buffer + length);
+   m_flushed = false;
+   const int dry = m_dry, reserveMs = m_reserveMs;
+   SDL_UnlockAudioStream(m_stream);
+   if (dry != m_dryLogged)
+   {
+      m_dryLogged = dry;
+      PLOGI << "Audio stream " << m_name << " ran dry " << dry << " times, waits for " << reserveMs << " ms";
+   }
+#else
    SDL_PutAudioStreamData(m_stream, buffer, length);
+#endif
    m_streamedTotal += length;
 }
 
 void AudioStreamPlayer::FlushStream()
 {
+#ifdef __APPLE__
+   SDL_LockAudioStream(m_stream);
+   m_flushed = true; // the end: play what is left, however little
+   SDL_UnlockAudioStream(m_stream);
+#else
    SDL_FlushAudioStream(m_stream);
+#endif
 }
+
+#ifdef __APPLE__
+// Linear fade over (at most) 256 frames: in at the start of data, or out at its end
+void AudioStreamPlayer::Ramp(uint8_t* data, int bytes, bool in) const
+{
+   const int channels = m_audioSpec.channels;
+   const int frames = bytes / SDL_AUDIO_FRAMESIZE(m_audioSpec);
+   const int n = min(frames, 256);
+   const int first = in ? 0 : frames - n;
+   for (int i = 0; i < n; i++)
+   {
+      const float gain = static_cast<float>(in ? i : n - 1 - i) / static_cast<float>(n);
+      for (int c = 0; c < channels; c++)
+      {
+         const int at = (first + i) * channels + c;
+         if (m_audioSpec.format == SDL_AUDIO_F32)
+            reinterpret_cast<float*>(data)[at] *= gain;
+         else
+            reinterpret_cast<int16_t*>(data)[at] = static_cast<int16_t>(static_cast<float>(reinterpret_cast<int16_t*>(data)[at]) * gain);
+      }
+   }
+}
+
+// The device wants more. The sound of a game arrives a piece at a time from the main thread, which is late now and then:
+// with nothing in reserve each time is a gap, and a click going in and out of it. So the sound starts once a little is
+// waiting, and when it runs dry all the same, it fades out, waits for a little more than before and fades in
+// (as the Android path does with its ring buffer)
+void AudioStreamPlayer::Feed(int needed)
+{
+   const int frameSize = SDL_AUDIO_FRAMESIZE(m_audioSpec);
+   needed = (needed + frameSize - 1) / frameSize * frameSize;
+   const int reserve = m_audioSpec.freq * m_reserveMs / 1000 * frameSize;
+   int queued = static_cast<int>(m_fifo.size() - m_fifoRead);
+   bool starts = false;
+   if (!m_playing && queued > 0)
+   {
+      // A source that never has that much waiting starts all the same, after as long
+      starts = m_playing = m_flushed || queued >= reserve || m_waitedBytes >= reserve;
+      if (!m_playing)
+         m_waitedBytes += needed;
+   }
+   int given = 0;
+   if (m_playing)
+   {
+      m_waitedBytes = 0;
+      given = min(needed, queued);
+      uint8_t* const data = m_fifo.data() + m_fifoRead;
+      if (starts)
+         Ramp(data, given, true);
+      if (given < needed)
+      {
+         Ramp(data, given, false);
+         m_playing = false;
+         if (SDL_GetTicks() - m_startTimestamp > 15000) // not while the table starts: every sound would be later from then on
+            m_reserveMs = min(m_reserveMs + 15, 110);
+         m_dry++;
+      }
+      if (given > 0)
+         SDL_PutAudioStreamData(m_stream, data, given);
+      m_fifoRead += static_cast<size_t>(given);
+   }
+   if (given < needed)
+   {
+      const vector<uint8_t> silence(static_cast<size_t>(needed - given), 0);
+      SDL_PutAudioStreamData(m_stream, silence.data(), needed - given);
+   }
+}
+#endif
 
 int AudioStreamPlayer::GetQueuedSize() const
 {
+#ifdef __APPLE__
+   SDL_LockAudioStream(m_stream);
+   const int waiting = static_cast<int>(m_fifo.size() - m_fifoRead);
+   SDL_UnlockAudioStream(m_stream);
+   return waiting; // the silence that fills gaps does not count
+#else
    return SDL_GetAudioStreamQueued(m_stream);
+#endif
 }
 
 void AudioStreamPlayer::SetStreamVolume(const float volume)
@@ -484,6 +590,10 @@ void AudioStreamPlayer::SetMainVolume(const float volume)
 void AudioStreamPlayer::AudioStreamCallback(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount)
 {
    auto const me = static_cast<AudioStreamPlayer*>(userdata);
+#ifdef __APPLE__
+   if (additional_amount > 0)
+      me->Feed(additional_amount);
+#else
    const unsigned int nQueueSize = max(0, SDL_GetAudioStreamQueued(stream) - total_amount);
    const uint64_t nBytePerSec = me->m_audioSpec.freq * (uint64_t)SDL_AUDIO_FRAMESIZE(me->m_audioSpec);
    const uint64_t sourceTS = (1000 * me->m_streamedTotal) / nBytePerSec;
@@ -513,6 +623,7 @@ void AudioStreamPlayer::AudioStreamCallback(void *userdata, SDL_AudioStream *str
       SDL_SetAudioStreamFrequencyRatio(me->m_stream, throttle);
       PLOGD << "PlayedTS: " << playedTS << "ms / NowTS: " << nowTS << "ms / Delta: " << (nowTS - playedTS) << "ms / Buffer: " << (sourceTS - playedTS) << "ms / Frequency ratio : " << throttle;
    }
+#endif
 }
 
 #endif // !__ANDROID__

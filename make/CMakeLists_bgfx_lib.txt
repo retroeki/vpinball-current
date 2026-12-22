@@ -301,6 +301,9 @@ if(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator")
       "-framework ImageIO"
       "-framework UIKit"
       "-framework CoreBluetooth"
+      # an add-on may decode its video with this FFmpeg, found in the engine at run time, and
+      # checks its version first: nothing here calls avcodec_version, so without this the link would leave it out
+      "-Wl,-u,_avcodec_version"
    )
 elseif(PLATFORM STREQUAL "android")
    target_link_libraries(vpinball PUBLIC

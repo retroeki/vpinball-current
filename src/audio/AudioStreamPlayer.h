@@ -51,6 +51,18 @@ private:
    static void AudioStreamCallback(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount);
    SDL_AudioStream* const m_stream = nullptr;
    SDL_AudioSpec m_audioSpec;
+#ifdef __APPLE__
+   // What was enqueued waits here, and the device's callback takes it (all under the stream's lock)
+   void Feed(int needed);
+   void Ramp(uint8_t* data, int bytes, bool in) const;
+   vector<uint8_t> m_fifo;
+   size_t m_fifoRead = 0;
+   int m_reserveMs = 50; // what waits before the sound starts, more after each time it ran dry
+   int m_waitedBytes = 0;
+   int m_dry = 0, m_dryLogged = 0;
+   bool m_playing = false;
+   bool m_flushed = false;
+#endif
 #endif
 
    float m_mainVolume = 1.f;

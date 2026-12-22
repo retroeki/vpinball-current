@@ -1355,21 +1355,32 @@ void RenderDevice::RenderThread(RenderDevice* rd, const bgfx::Init& initReq)
          }
 
          if (!noSync && // This is a synced frame (not offline rendering)
-              ((!useVSync && g_pplayer->GetTargetRefreshRate() < 10000.f) // the user has disabled VSync without an unbound FPS limit
-            || ( useVSync && g_pplayer->GetTargetRefreshRate() < rd->m_outputWnd[0]->GetRefreshRate()))) // the user has enabled VSync with a max FPS below the display FPS
+              ((!useVSync && g_pplayer->GetFrameLimit() < 10000.f) // the user has disabled VSync without an unbound FPS limit
+            || ( useVSync && g_pplayer->GetFrameLimit() < rd->m_outputWnd[0]->GetRefreshRate()))) // the user has enabled VSync with a max FPS below the display FPS
          {
             g_pplayer->m_renderProfiler->EnterProfileSection(FrameProfiler::PROFILE_RENDER_SLEEP);
             #ifdef MSVC_CONCURRENCY_VIEWER
             span* tagSpan = new span(series, 1, _T("WaitSync"));
             #endif
             uint64_t now = usec();
-            const unsigned int targetFrameLength = useVSync ? (static_cast<unsigned int>(1000000. / (double)g_pplayer->GetTargetRefreshRate()) - 2000) // Keep some margin since, in the end, the sync will be done on hardware VSync (somewhat hacky, disallow VSync with low FPS ?)
-                                                            :  static_cast<unsigned int>(1000000. / (double)g_pplayer->GetTargetRefreshRate());
+            const unsigned int targetFrameLength = useVSync ? (static_cast<unsigned int>(1000000. / (double)g_pplayer->GetFrameLimit()) - 2000) // Keep some margin since, in the end, the sync will be done on hardware VSync (somewhat hacky, disallow VSync with low FPS ?)
+                                                            :  static_cast<unsigned int>(1000000. / (double)g_pplayer->GetFrameLimit());
             if (now - lastFlipTick < targetFrameLength)
             {
                g_pplayer->m_curFrameSyncOnFPS = true;
                uSleep(targetFrameLength - (now - lastFlipTick));
                now = usec();
+               #if BX_PLATFORM_IOS
+               // Metal's present does not wait for the display, so the margin above would let every tenth frame or so of
+               // a 30 FPS limit come one refresh early: whole frames, counted from the last one's due time
+               if (useVSync)
+               {
+                  const uint64_t due = lastFlipTick + static_cast<uint64_t>(1000000. / (double)g_pplayer->GetFrameLimit());
+                  if (now < due)
+                     uSleep(due - now);
+                  now = due;
+               }
+               #endif
             }
             lastFlipTick = now;
             #ifdef MSVC_CONCURRENCY_VIEWER

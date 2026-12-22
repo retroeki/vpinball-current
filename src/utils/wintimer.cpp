@@ -184,6 +184,17 @@ void uSleep(const uint64_t u)
 
    while (TimerNow.QuadPart < TimerEnd.QuadPart)
    {
+#ifdef __APPLE__
+      // Really sleep, but for the last half millisecond: Sleep does not pause the thread here, and the loop below would
+      // keep one of an iPhone's two fast cores busy for as long as a frame limit waits
+      const uint64_t leftNs = static_cast<uint64_t>(TimerEnd.QuadPart - TimerNow.QuadPart) * 1000000000ull / static_cast<uint64_t>(TimerFreq.QuadPart);
+      if (leftNs > 500000ull)
+      {
+         SDL_DelayNS(leftNs - 500000ull);
+         TimerNow.QuadPart = SDL_GetPerformanceCounter();
+         continue;
+      }
+#endif
       if ((TimerEnd.QuadPart - TimerNow.QuadPart) > TwoMSTimerTicks)
          Sleep(1); // really pause thread for 1-2ms (depending on OS)
 #ifdef _MSC_VER

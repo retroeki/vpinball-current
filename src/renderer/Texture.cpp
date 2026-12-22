@@ -16,6 +16,9 @@
 #include "utils/lzwreader.h"
 
 #include <atomic>
+#if defined(__aarch64__)
+#include <arm_neon.h>
+#endif
 
 // Unique key for TextureManager::m_map. This used to be this ^ ppb ^ usec() ^ w ^ h,
 // which is a hash, not an identity: two same-size textures created close together
@@ -1407,7 +1410,22 @@ std::shared_ptr<BaseTexture> BaseTexture::Convert(Format format) const
             uint32_t* const __restrict data = reinterpret_cast<uint32_t*>(tex->data());
             const uint16_t* const __restrict frame = reinterpret_cast<const uint16_t*>(datac());
             const size_t size = (size_t)width() * height();
-            for (size_t ofs = 0; ofs < size; ++ofs)
+            size_t ofs = 0;
+#if defined(__aarch64__)
+            // The same tables, 16 texels at a time
+            const uint8x16x2_t t32 = vld1q_u8_x2(lum32);
+            const uint8x16x4_t t64 = vld1q_u8_x4(lum64);
+            for (; ofs + 16 <= size; ofs += 16)
+            {
+               const uint16x8_t a = vld1q_u16(frame + ofs), b = vld1q_u16(frame + ofs + 8);
+               const uint8x16_t b5 = vandq_u8(vuzp1q_u8(vreinterpretq_u8_u16(a), vreinterpretq_u8_u16(b)), vdupq_n_u8(0x1F));
+               const uint8x16_t g6 = vandq_u8(vcombine_u8(vshrn_n_u16(a, 5), vshrn_n_u16(b, 5)), vdupq_n_u8(0x3F));
+               const uint8x16_t r5 = vshrq_n_u8(vuzp2q_u8(vreinterpretq_u8_u16(a), vreinterpretq_u8_u16(b)), 3);
+               const uint8x16x4_t rgba = { { vqtbl2q_u8(t32, r5), vqtbl4q_u8(t64, g6), vqtbl2q_u8(t32, b5), vdupq_n_u8(0xFF) } };
+               vst4q_u8(reinterpret_cast<uint8_t*>(data + ofs), rgba);
+            }
+#endif
+            for (; ofs < size; ++ofs)
             {
                const uint16_t rgb565 = frame[ofs];
                data[ofs] = 0xFF000000 | (lum32[rgb565 & 0x1F] << 16) | (lum64[(rgb565 >> 5) & 0x3F] << 8) | lum32[(rgb565 >> 11) & 0x1F];
