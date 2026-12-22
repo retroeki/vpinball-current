@@ -1081,8 +1081,12 @@ BOOL WINAPI CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bF
 BOOL WINAPI CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
    CHAR szPathName[MAX_PATH];
-   int len = wcslen(lpPathName);
-   WideCharToMultiByte(CP_ACP, 0, lpPathName, len, szPathName, len, NULL, NULL);
+   // Bounded (security review, 2026-12-20): a script's path longer than MAX_PATH overran this
+   // stack buffer. A longer path fails, as on Windows without the \\?\ prefix.
+   const int wlen = wcslen(lpPathName);
+   int len = WideCharToMultiByte(CP_ACP, 0, lpPathName, wlen, szPathName, MAX_PATH - 1, NULL, NULL);
+   if (wlen > 0 && len <= 0)
+      return FALSE;
    szPathName[len] = '\0';
 
    for (int i = 0; i < len; ++i) {
@@ -1096,8 +1100,12 @@ BOOL WINAPI CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurit
 HANDLE WINAPI CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
 {
    CHAR szFileName[MAX_PATH];
-   int len = wcslen(lpFileName);
-   WideCharToMultiByte(CP_ACP, 0, lpFileName, len, szFileName, len, NULL, NULL);
+   // Bounded (security review, 2026-12-20): a script's path longer than MAX_PATH overran this
+   // stack buffer. A longer path fails, as on Windows without the \\?\ prefix.
+   const int wlen = wcslen(lpFileName);
+   int len = WideCharToMultiByte(CP_ACP, 0, lpFileName, wlen, szFileName, MAX_PATH - 1, NULL, NULL);
+   if (wlen > 0 && len <= 0)
+      return INVALID_HANDLE_VALUE;
    szFileName[len] = '\0';
 
    for (int i = 0; i < len; ++i) {
@@ -1223,7 +1231,11 @@ HANDLE WINAPI FindFirstFileW(LPCWSTR lpFileName, LPWIN32_FIND_DATAW lpFindFileDa
       return INVALID_HANDLE_VALUE;
 
    WCHAR pathW[MAX_PATH];
+   // wcsncpy leaves a MAX_PATH-long name unterminated (security review, 2026-12-20).
+   if (wcslen(lpFileName) >= MAX_PATH)
+      return INVALID_HANDLE_VALUE;
    wcsncpy(pathW, lpFileName, MAX_PATH);
+   pathW[MAX_PATH - 1] = 0;
    WCHAR *lastSlash = wcsrchr(pathW, L'\\');
    if (!lastSlash) lastSlash = wcsrchr(pathW, L'/');
 
@@ -1306,8 +1318,12 @@ DWORD WINAPI GetFileAttributesW(LPCWSTR lpFileName)
 {
    DWORD status = INVALID_FILE_ATTRIBUTES;
    CHAR szFileName[MAX_PATH];
-   int len = wcslen(lpFileName);
-   WideCharToMultiByte(CP_ACP, 0, lpFileName, len, szFileName, len, NULL, NULL);
+   // Bounded (security review, 2026-12-20): a script's path longer than MAX_PATH overran this
+   // stack buffer. A longer path fails, as on Windows without the \\?\ prefix.
+   const int wlen = wcslen(lpFileName);
+   int len = WideCharToMultiByte(CP_ACP, 0, lpFileName, wlen, szFileName, MAX_PATH - 1, NULL, NULL);
+   if (len <= 0)
+      return status;
    szFileName[len] = '\0';
 
    for (int i = 0; i < len; ++i) {
