@@ -275,6 +275,22 @@ static void OnSetSwitchRequest(const unsigned int /*msgId*/, void* /*context*/, 
    s->handled = 1;
 }
 
+// Every switch the script sets is broadcast to the host, which records the closings with the ball positions
+// (playcheck). Payload struct must match the host's SwitchChanged in PlayCheckProbe.cpp.
+struct PinMAMESwitchChanged {
+   int switchNum;
+   int state;
+};
+static unsigned int switchChangedMsgId = 0;
+void (*g_onSwitchSet)(int switchNum, bool state) = nullptr;
+static void BroadcastSwitchSet(int switchNum, bool state)
+{
+   if (msgApi == nullptr || switchChangedMsgId == 0)
+      return;
+   PinMAMESwitchChanged e { switchNum, state ? 1 : 0 };
+   msgApi->BroadcastMsg(endpointId, switchChangedMsgId, &e);
+}
+
 // Host-side direct switch read (matches OnSetSwitchRequest but read-only).
 // Payload struct must match the host's declaration in VPinballLib_C.cpp.
 struct PinMAMESwitchGet {
@@ -605,6 +621,9 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginLoad(const uint32_t sessionId, const Msg
    // seed UI state from the ROM-side switch matrix (e.g. coin-door image).
    getSwitchMsgId = msgApi->GetMsgID("VPINBALL", "GET_SWITCH");
    msgApi->SubscribeMsg(endpointId, getSwitchMsgId, &OnGetSwitchRequest, nullptr);
+
+   switchChangedMsgId = msgApi->GetMsgID("VPINBALL", "SWITCH_CHANGED");
+   g_onSwitchSet = &BroadcastSwitchSet;
 }
 
 MSGPI_EXPORT void MSGPIAPI PinMAMEPluginUnload()
@@ -627,6 +646,12 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginUnload()
       msgApi->UnsubscribeMsg(getSwitchMsgId, &OnGetSwitchRequest);
       msgApi->ReleaseMsgID(getSwitchMsgId);
       getSwitchMsgId = 0;
+   }
+
+   g_onSwitchSet = nullptr;
+   if (switchChangedMsgId != 0) {
+      msgApi->ReleaseMsgID(switchChangedMsgId);
+      switchChangedMsgId = 0;
    }
 
    msgApi->ReleaseMsgID(onAudioUpdateId);

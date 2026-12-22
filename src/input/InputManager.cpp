@@ -639,6 +639,7 @@ void InputManager::PushButtonEvent(uint16_t deviceId, uint16_t buttonId, uint64_
       {
          CComVariant rgvar[1] = { CComVariant(dik) };
          DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+         g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
          g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
       }
    }
@@ -740,6 +741,7 @@ void InputManager::PushTouchEvent(SDL_FingerID fingerId, float relativeX, float 
          return;
       CComVariant rgvar[1] = { CComVariant(dik) };
       DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+      g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
       g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
    };
 
@@ -813,6 +815,7 @@ void InputManager::CreateInputActions()
                return;
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+            g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
             g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
          }));
       return newAction->GetActionId();
@@ -834,6 +837,7 @@ void InputManager::CreateInputActions()
             }
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+            g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
             g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
          }));
       return newAction->GetActionId();
@@ -866,6 +870,7 @@ void InputManager::CreateInputActions()
             return;
          CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
          DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+         g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
          g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
          if (g_pvp->m_settings.GetStandalone_EmCreditDualSend())
          {
@@ -874,6 +879,7 @@ void InputManager::CreateInputActions()
             const unsigned char emdik = GetDirectInputKeyFromSDLScancode(SDL_SCANCODE_5);
             CComVariant emvar[1] = { CComVariant(emdik) };
             DISPPARAMS emparams = { emvar, nullptr, 1, 0 };
+            g_pplayer->m_playCheck.OnKeyEvent(&emparams, isPressed);
             g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &emparams);
          }
       }))->GetActionId();
@@ -897,6 +903,7 @@ void InputManager::CreateInputActions()
          const unsigned char dik = GetDirectInputKeyFromSDLScancode(SDL_SCANCODE_2);
          CComVariant rgvar[1] = { CComVariant(dik) };
          DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+         g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
          g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
       }))->GetActionId();
    m_lockbarActionId = addKeyAction("Lockbar"s, "Lockbar"s, SDL_SCANCODE_LALT);
@@ -954,6 +961,7 @@ void InputManager::CreateInputActions()
                return;
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+            g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
             g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
             #ifdef __STANDALONE__
                g_pplayer->SetCloseState(Player::CS_CLOSE_APP);
@@ -1153,6 +1161,7 @@ void InputManager::CreateInputActions()
                return;
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
+            g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
             g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);
          }));
       return newAction->GetActionId();

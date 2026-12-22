@@ -7,6 +7,10 @@
 
 namespace PinMAME {
 
+// Called on every switch the script sets, so the host can record switch closings (PinMAMEPlugin.cpp).
+extern void (*g_onSwitchSet)(int switchNum, bool state);
+
+
 class Game;
 
 class Controller final
@@ -62,7 +66,7 @@ public:
    int GetGetMech(int mechNo) const { return PinmameGetMech(mechNo); }
    void SetMech(int mechNo, int newVal);
    bool GetSwitch(int nSwitchNo) const { return PinmameGetSwitch(nSwitchNo); }
-   void SetSwitch(int nSwitchNo, bool state) { PinmameSetSwitch(nSwitchNo, state ? 1 : 0); }
+   void SetSwitch(int nSwitchNo, bool state) { PinmameSetSwitch(nSwitchNo, state ? 1 : 0); if (g_onSwitchSet) g_onSwitchSet(nSwitchNo, state); }
    int GetDip(int nNo) const { return PinmameGetDIP(nNo); }
    void SetDip(int nNo, int state) { PinmameSetDIP(nNo, state); }
    bool GetSolenoid(int nSolenoid) const { return PinmameGetSolenoid(nSolenoid); }

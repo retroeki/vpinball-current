@@ -180,6 +180,18 @@ VPINBALLAPI int VPinballGetPlayStats(uint32_t* wallMs, uint32_t* activeMs, uint3
 // the values filled, 0 when no table is running.
 VPINBALLAPI int VPinballGetTournamentState(int* locked, int* underway, uint32_t* blockedCount, uint32_t* startPresses, uint32_t* creditPresses);
 
+// Play recording sent with a score (playcheck). Call before the table starts: the ROM memory bytes that hold the
+// scores and game state (from the app's map files) and the script variable with the scores of a table without a ROM
+// (null for "Score").
+VPINBALLAPI int VPinballSetPlayCheck(const int* addresses, int count, const char* scoreName);
+// The recording so far, with the ROM's memory at this moment added. A malloc'ed buffer of *length bytes, freed with
+// VPinballFreePlayCheckLog; null when no table is running.
+VPINBALLAPI char* VPinballCopyPlayCheckLog(int* length);
+VPINBALLAPI void VPinballFreePlayCheckLog(char* log);
+// The newest second of the recording: its game time and score part, for the messages sent to the server during a
+// tournament game. Returns 1 when there is one, 0 otherwise.
+VPINBALLAPI int VPinballGetPlayCheckBeat(uint32_t* ms, char* tail, int maxTail);
+
 // First-run NVRAM generation (PinMAME ROM tables). Boots the ROM HEADLESSLY via
 // libpinmame (no player / renderer / SDL surface / B2S) to create <rom>.nv when
 // it is missing, so the first real launch is immediately playable instead of

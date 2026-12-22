@@ -630,6 +630,44 @@ JNIEXPORT jlongArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetPl
    return result;
 }
 
+// Play recording (playcheck): set before the table starts.
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballSetPlayCheck(JNIEnv* env, jobject obj, jintArray addresses, jstring scoreName)
+{
+   std::vector<int> a;
+   if (addresses)
+   {
+      const jsize n = env->GetArrayLength(addresses);
+      a.resize(n);
+      if (n > 0) env->GetIntArrayRegion(addresses, 0, n, reinterpret_cast<jint*>(a.data()));
+   }
+   const char* name = scoreName ? env->GetStringUTFChars(scoreName, nullptr) : nullptr;
+   const int r = VPinballSetPlayCheck(a.data(), (int)a.size(), name);
+   if (name) env->ReleaseStringUTFChars(scoreName, name);
+   return r;
+}
+
+// The recording so far, with the ROM's memory now. Null when no table is running.
+JNIEXPORT jbyteArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetPlayCheckLog(JNIEnv* env, jobject obj)
+{
+   int length = 0;
+   char* log = VPinballCopyPlayCheckLog(&length);
+   if (!log) return nullptr;
+   jbyteArray result = env->NewByteArray(length);
+   if (result) env->SetByteArrayRegion(result, 0, length, reinterpret_cast<const jbyte*>(log));
+   VPinballFreePlayCheckLog(log);
+   return result;
+}
+
+// "ms tail" of the newest second of the recording, for tournament messages. Null when there is none.
+JNIEXPORT jstring JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetPlayCheckBeat(JNIEnv* env, jobject obj)
+{
+   uint32_t ms = 0;
+   char tail[1024];
+   if (!VPinballGetPlayCheckBeat(&ms, tail, sizeof(tail))) return nullptr;
+   const std::string s = std::to_string(ms) + ' ' + tail;
+   return env->NewStringUTF(s.c_str());
+}
+
 // Tournament games: [ballMoved (0/1), blockedCount, locked (0/1), startPresses, creditPresses].
 // Null when no table is running.
 JNIEXPORT jlongArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetTournamentState(JNIEnv* env, jobject obj)
