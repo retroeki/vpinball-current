@@ -182,7 +182,8 @@ VPINBALLAPI int VPinballGetTournamentState(int* locked, int* underway, uint32_t*
 
 // Play recording sent with a score (playcheck). Call before the table starts: the ROM memory bytes that hold the
 // scores and game state (from the app's map files), or for a table without a ROM the script variable with its scores.
-// A variable name means the scores always come from the script; null reads "Score" only when no PinMAME controller runs.
+// A variable name means the scores always come from the script; null reads it only when no PinMAME controller runs.
+// The engine tries the given name first, then Score, PlayerScore, Scores, P1Score, TheScore.
 VPINBALLAPI int VPinballSetPlayCheck(const int* addresses, int count, const char* scoreName);
 // The recording so far, with the ROM's memory at this moment added. A malloc'ed buffer of *length bytes, freed with
 // VPinballFreePlayCheckLog; null when no table is running.

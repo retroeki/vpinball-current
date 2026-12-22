@@ -54,17 +54,32 @@ bool SameName(const OLECHAR* a, const std::string& b)
    return !a[i] && i == b.size();
 }
 
+// Where tables without a ROM keep their scores, most common first (1,334 table scripts: 439 of 448 use Score).
+const char* const kScoreNames[] = { "Score", "PlayerScore", "Scores", "P1Score", "TheScore" };
+
+bool SameText(const char* a, const std::string& b)
+{
+   const size_t n = strlen(a);
+   if (n != b.size())
+      return false;
+   for (size_t i = 0; i < n; i++)
+      if (tolower((unsigned char)a[i]) != tolower((unsigned char)b[i]))
+         return false;
+   return true;
+}
+
 // Only a variable is read, never a function: calling a function could change the game.
-bool IsScriptVariable(IDispatch* disp, const std::string& name)
+// The index in names of the first one the script defines, or -1.
+int FindScriptVariable(IDispatch* disp, const std::vector<std::string>& names)
 {
    CComPtr<ITypeInfo> ti;
    if (FAILED(disp->GetTypeInfo(0, LOCALE_USER_DEFAULT, &ti)) || !ti)
-      return false;
+      return -1;
    TYPEATTR* ta = nullptr;
    if (FAILED(ti->GetTypeAttr(&ta)) || !ta)
-      return false;
-   bool found = false;
-   for (UINT i = 0; i < ta->cVars && !found; i++)
+      return -1;
+   int found = -1;
+   for (UINT i = 0; i < ta->cVars && found != 0; i++)
    {
       VARDESC* vd = nullptr;
       if (FAILED(ti->GetVarDesc(i, &vd)) || !vd)
@@ -73,7 +88,9 @@ bool IsScriptVariable(IDispatch* disp, const std::string& name)
       UINT got = 0;
       if (SUCCEEDED(ti->GetNames(vd->memid, &n, 1, &got)) && got == 1)
       {
-         found = SameName(n, name);
+         for (int k = 0; k < (int)names.size() && (found < 0 || k < found); k++)
+            if (SameName(n, names[k]))
+               found = k;
          SysFreeString(n);
       }
       ti->ReleaseVarDesc(vd);
@@ -362,19 +379,26 @@ void PlayCheckProbe::ReadScriptScores(std::string& out)
       return;
    if (m_scoreState == 0)
    {
-      if (m_scoreName.size() < 64 && IsScriptVariable(disp, m_scoreName))
+      // the app's name first, then the usual ones
+      std::vector<std::string> names { m_scoreName };
+      for (const char* n : kScoreNames)
+         if (!SameText(n, m_scoreName))
+            names.emplace_back(n);
+      const int k = FindScriptVariable(disp, names);
+      if (k >= 0 && names[k].size() < 64)
       {
          OLECHAR name[64];
          size_t i = 0;
-         for (; i < m_scoreName.size(); i++)
-            name[i] = (OLECHAR)(unsigned char)m_scoreName[i];
+         for (; i < names[k].size(); i++)
+            name[i] = (OLECHAR)(unsigned char)names[k][i];
          name[i] = 0;
-         LPOLESTR names = name;
+         LPOLESTR names0 = name;
          DISPID id = 0;
-         if (SUCCEEDED(disp->GetIDsOfNames(IID_NULL, &names, 1, LOCALE_USER_DEFAULT, &id)))
+         if (SUCCEEDED(disp->GetIDsOfNames(IID_NULL, &names0, 1, LOCALE_USER_DEFAULT, &id)))
          {
             m_scoreDispId = id;
             m_scoreState = 1;
+            m_rec.Mark(g_pplayer->m_time_msec, "score:" + names[k]);
          }
       }
       // the script may still be setting up its variables; give up after five seconds
