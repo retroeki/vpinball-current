@@ -8,6 +8,7 @@
 #include "renderer/captureExt.h"
 #endif
 #include "core/VPXPluginAPIImpl.h"
+#include "parts/PortraitDmd.h"
 
 Flasher::Flasher()
 {
@@ -1135,10 +1136,11 @@ void Flasher::Render(const unsigned int renderMask)
    // Portrait (Android): our ScoreView overlay is the score readout, so hide the
    // table's baked-in DMD flasher (renderMode==DMD, e.g. VPW Star Wars' "DMD"
    // flasher) which would otherwise show behind/around our overlay. Mirrors the
-   // DMD-textbox guard in Textbox::Render. FLASHER mode (gameplay effects) and
-   // DISPLAY/ALPHASEG modes are left untouched. Portrait-only; landscape keeps
-   // it as the table authored it.
-   if (m_d.m_renderMode == FlasherData::DMD
+   // DMD-textbox guard in Textbox::Render. So is a DISPLAY flasher that shows a
+   // SPIKE 2 game's LCD (Jurassic Park LE's VR cabinet screen). FLASHER mode
+   // (gameplay effects), ALPHASEG mode and other DISPLAY flashers are left
+   // untouched. Portrait-only; landscape keeps it as the table authored it.
+   if (PortraitDmd::IsShownByScoreView(m_d.m_renderMode == FlasherData::DMD, m_d.m_renderMode == FlasherData::DISPLAY, m_d.m_imageSrcLink)
       && !m_rd->m_outputWnd.empty()
       && m_rd->m_outputWnd[0]->GetPixelHeight() > m_rd->m_outputWnd[0]->GetPixelWidth())
    {
