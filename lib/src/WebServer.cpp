@@ -477,6 +477,9 @@ void WebServer::Download(struct mg_connection *c, struct mg_http_message* hm)
    mg_http_serve_file(c, hm, path.c_str(), &opts);
 }
 
+// Large enough for SPIKE 2 ROM sets, which are up to 4.7 GB.
+static constexpr size_t MAX_UPLOAD_SIZE = size_t(16) * 1024 * 1024 * 1024;
+
 void WebServer::Upload(struct mg_connection *c, struct mg_http_message* hm)
 {
    char q[1024];
@@ -517,7 +520,7 @@ void WebServer::Upload(struct mg_connection *c, struct mg_http_message* hm)
    std::error_code ec;
    std::filesystem::create_directories(stagingDir, ec);   // mg_http_upload won't create dirs
 
-   const long bytesWritten = mg_http_upload(c, hm, &mg_fs_posix, stagingDir.string().c_str(), 1024 * 1024 * 500);
+   const long bytesWritten = mg_http_upload(c, hm, &mg_fs_posix, stagingDir.string().c_str(), MAX_UPLOAD_SIZE);
 
    // File complete: promote it before signalling progress, so the host sees
    // the finished table at its real path the instant it reaches 100%.
