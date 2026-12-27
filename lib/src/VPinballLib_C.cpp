@@ -9,6 +9,7 @@
 #include "../include/vpinball/VPinballLib_C.h"
 #include "VPinballLib.h"
 #include "plugins/MsgPluginManager.h"
+#include "core/versus/VersusLink.h"
 
 #include <dlfcn.h>  // VPinballGenerateNVRAM: dlopen libpinmame.so for headless NVRAM gen
 
@@ -562,6 +563,60 @@ VPINBALLAPI int VPinballGetPlayCheckBeat(uint32_t* ms, char* tail, int maxTail)
    }
    return 1;
 }
+
+VPINBALLAPI int VPinballSetVersus(int on)
+{
+   VersusLink::Configure(on != 0);
+   return 1;
+}
+
+VPINBALLAPI char* VPinballCopyVersusLayout(int* length)
+{
+   const std::string s = VersusLink::Layout();
+   if (length) *length = (int)s.size();
+   if (s.empty()) return nullptr;
+   char* out = static_cast<char*>(malloc(s.size()));
+   if (out) memcpy(out, s.data(), s.size());
+   return out;
+}
+
+VPINBALLAPI uint8_t* VPinballCopyVersusState(int* length)
+{
+   const std::vector<uint8_t> s = VersusLink::State();
+   if (length) *length = (int)s.size();
+   if (s.empty()) return nullptr;
+   uint8_t* out = static_cast<uint8_t*>(malloc(s.size()));
+   if (out) memcpy(out, s.data(), s.size());
+   return out;
+}
+
+VPINBALLAPI uint32_t* VPinballCopyVersusPicture(int* length)
+{
+   const std::vector<uint32_t> p = VersusLink::Picture();
+   if (length) *length = (int)p.size();
+   if (p.empty()) return nullptr;
+   uint32_t* out = static_cast<uint32_t*>(malloc(p.size() * 4));
+   if (out) memcpy(out, p.data(), p.size() * 4);
+   return out;
+}
+
+VPINBALLAPI void VPinballFreeVersus(void* p) { free(p); }
+
+VPINBALLAPI int VPinballSetVersusEffects(uint32_t effects)
+{
+   VersusLink::SetEffects(effects);
+   return 1;
+}
+
+VPINBALLAPI int VPinballSetVersusRoom(float top, float bottom)
+{
+   VersusLink::SetRoom(top, bottom);
+   return 1;
+}
+
+VPINBALLAPI float VPinballGetVersusTableTop(void) { return VersusLink::TableTop(); }
+
+VPINBALLAPI int VPinballGetVersusBall(void) { return VersusLink::BallNumber(); }
 
 VPINBALLAPI int VPinballGetTournamentState(int* locked, int* underway, uint32_t* blockedCount, uint32_t* startPresses, uint32_t* creditPresses)
 {

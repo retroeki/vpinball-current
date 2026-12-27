@@ -209,6 +209,7 @@ if [ "$gen_postprocess" = true ]; then
         process_shader "fs_pp_mirror.sc" "postprocess.h" "fs_pp_mirror${st_output[$k]}" "fragment" "${stereo[$k]}"
         process_shader "fs_pp_copy.sc" "postprocess.h" "fs_pp_copy${st_output[$k]}" "fragment" "${stereo[$k]}"
         [ "$k" -eq 0 ] && process_shader "fs_pp_sgsr.sc" "postprocess.h" "fs_pp_sgsr_" "fragment" "NOSTEREO" # SGSR 1 spatial upscaler (non stereo)
+        [ "$k" -eq 0 ] && process_shader "fs_pp_depth.sc" "postprocess.h" "fs_pp_depth_" "fragment" "NOSTEREO" # the depth buffer as a picture (non stereo)
         process_shader "fs_pp_bloom.sc" "postprocess.h" "fs_pp_bloom${st_output[$k]}" "fragment" "${stereo[$k]}"
         process_shader "fs_pp_irradiance.sc" "postprocess.h" "fs_pp_irradiance${st_output[$k]}" "fragment" "${stereo[$k]}"
         process_shader "fs_pp_ssao.sc" "postprocess.h" "fs_pp_ssao${st_output[$k]}" "fragment" "${stereo[$k]}"

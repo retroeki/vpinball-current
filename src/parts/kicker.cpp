@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "core/versus/VersusLink.h"
 #include "utils/objloader.h"
 
 #include "meshes/kickerCupMesh.h"
@@ -1193,7 +1194,11 @@ void KickerHitCircle::DoCollide(HitBall *const pball, const Vertex3Ds &hitnormal
             // Don't fire the hit event if the ball was just created
             // Fire the event before changing ball attributes, so scripters can get a useful ball state
             if (!newBall)
+            {
+               if (g_versus)
+                  g_versus->OnHit(m_pkicker, pball);
                m_pkicker->FireGroupEvent(DISPID_HitEvents_Hit);
+            }
 
             if (pball->m_d.m_lockedInKicker || m_pkicker->m_d.m_fallThrough)	// script may have unfrozen the ball
             {

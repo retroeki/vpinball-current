@@ -23,6 +23,7 @@
 //   - flipper button press to coil drive is even shorter - again suggesting a faster sample rate of the button is better
 
 #include "core/stdafx.h"
+#include "core/versus/VersusLink.h"
 
 // Ported at: VisualPinball.Engine/VPT/Flipper/FlipperMover.cs
 
@@ -373,6 +374,8 @@ void FlipperMoverObject::UpdateVelocities()
    //float force = m_dir * (solForce + springForce);
 
    float desiredTorque = GetStrength();
+   if (g_versus && m_solState) // an attack from the other player: tired flippers
+      desiredTorque *= g_versus->FlipperStrength();
    if (!m_solState) // m_solState: true = button pressed, false = released
       desiredTorque *= -GetReturnRatio();
 

@@ -4,6 +4,7 @@
 #include "Shader.h"
 #include "typedefs3D.h"
 #include "RenderDevice.h"
+#include "core/versus/VersusLink.h"
 
 #include <plog/Log.h>
 #include <plog/Initializers/RollingFileInitializer.h>
@@ -268,6 +269,7 @@ Shader::TechniqueDef Shader::shaderTechniqueNames[SHADER_TECHNIQUE_COUNT] {
    SHADER_TECHNIQUE(fb_mirror, SHADER_w_h_height, SHADER_tex_fb_unfiltered),
    SHADER_TECHNIQUE(fb_copy, SHADER_w_h_height, SHADER_tex_fb_filtered),
    SHADER_TECHNIQUE(fb_sgsr, SHADER_w_h_height, SHADER_tex_fb_filtered), // Snapdragon Game Super Resolution 1 spatial upscaler (non stereo)
+   SHADER_TECHNIQUE(fb_depth, SHADER_tex_depth), // The depth buffer packed into 3 bytes, to be read back (non stereo)
    SHADER_TECHNIQUE(SSReflection, SHADER_w_h_height, SHADER_SSR_bumpHeight_fresnelRefl_scale_FS, SHADER_tex_fb_filtered, SHADER_tex_depth, SHADER_tex_ao_dither),
 
    SHADER_TECHNIQUE(NFAA, SHADER_w_h_height, SHADER_tex_fb_filtered, SHADER_tex_depth),
@@ -818,7 +820,7 @@ void Shader::SetMaterial(const Material* const mat, const bool has_alpha)
 
 void Shader::SetAlphaTestValue(const float value)
 {
-   SetFloat(SHADER_alphaTestValue, value);
+   SetFloat(SHADER_alphaTestValue, g_versus && g_versus->TakingDepth() ? max(value, 0.5f) : value); // see SetTechniqueMaterial
 }
 
 void Shader::SetFlasherData(const vec4& c1, const vec4& c2)
@@ -851,6 +853,9 @@ void Shader::SetTechniqueMaterial(ShaderTechniques technique, const Material& ma
 {
    ShaderTechniques tech = technique;
    const bool isMetal = mat.m_type == Material::MaterialType::METAL;
+   // For the distances of a versus match the clear parts of a texture are not there
+   if (g_versus && g_versus->TakingDepth() && technique == SHADER_TECHNIQUE_basic_with_texture)
+      tech = SHADER_TECHNIQUE_basic_with_texture_at;
 
    #if defined(ENABLE_BGFX)
    // For BGFX doReflections is computed from the reflection factor
@@ -1473,6 +1478,7 @@ void Shader::Load()
       BGFX_EMBEDDED_SHADER_ST(fs_pp_mirror),
       BGFX_EMBEDDED_SHADER_ST(fs_pp_copy),
       BGFX_EMBEDDED_SHADER(fs_pp_sgsr),
+      BGFX_EMBEDDED_SHADER(fs_pp_depth),
       BGFX_EMBEDDED_SHADER_ST(fs_pp_ssr),
       BGFX_EMBEDDED_SHADER_ST(fs_pp_irradiance),
       // Motion Blur as post-processes
@@ -1659,6 +1665,7 @@ void Shader::Load()
       loadProgram(embeddedShaders, SHADER_TECHNIQUE_fb_copy, STEREO(vs_postprocess), STEREO(fs_pp_copy));
       // Non-stereo technique (its users are gated on STEREO_OFF); the stereo build maps it to the plain copy so the program table stays complete
       loadProgram(embeddedShaders, SHADER_TECHNIQUE_fb_sgsr, STEREO(vs_postprocess), m_isStereo ? fs_pp_copy_st.name : "fs_pp_sgsr");
+      loadProgram(embeddedShaders, SHADER_TECHNIQUE_fb_depth, STEREO(vs_postprocess), m_isStereo ? fs_pp_copy_st.name : "fs_pp_depth");
       loadProgram(embeddedShaders, SHADER_TECHNIQUE_SSReflection, STEREO(vs_postprocess), STEREO(fs_pp_ssr));
       loadProgram(embeddedShaders, SHADER_TECHNIQUE_irradiance, STEREO(vs_postprocess), STEREO(fs_pp_irradiance));
 

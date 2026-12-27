@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "core/versus/VersusLink.h"
 
 #ifdef _MSC_VER
 #include "dwmapi.h"
@@ -669,6 +670,14 @@ void RenderDevice::tBGFXCallback::screenShot(const char* _filePath, uint32_t _wi
       bool swapRB = (bgfx::getCaps()->rendererType == bgfx::RendererType::Metal);
       VPinballLib::VPinballLib::Instance().DeliverScoreViewCapture(
          reinterpret_cast<const uint32_t*>(_data), _width, _height, _yflip, swapRB);
+      m_rd.m_screenshotCallback(true);
+      return;
+   }
+
+   if (VersusLink::IsCapture(_filePath))
+   {
+      VersusLink::DeliverCapture(_filePath, static_cast<const uint8_t*>(_data), _width, _height, _pitch, _yflip, bgfx::getCaps()->rendererType == bgfx::RendererType::Metal,
+         bgfx::getCaps()->rendererType == bgfx::RendererType::OpenGL || bgfx::getCaps()->rendererType == bgfx::RendererType::OpenGLES);
       m_rd.m_screenshotCallback(true);
       return;
    }
@@ -2850,6 +2859,11 @@ void RenderDevice::DrawFullscreenTexturedQuad(Shader* shader)
 
 void RenderDevice::DrawMesh(Shader* shader, const bool isTranparentPass, const Vertex3Ds& center, const float depthBias, std::shared_ptr<MeshBuffer> mb, const PrimitiveTypes type, const uint32_t startIndex, const uint32_t indexCount)
 {
+   // For the distances of a versus match a part one can see through is not there
+   if (isTranparentPass && g_versus && g_versus->TakingDepth()
+      && (shader != m_basicShader || shader->m_state->GetVector(SHADER_cBase_Alpha).w * shader->m_state->GetVector(SHADER_staticColor_Alpha).w < 0.8f))
+      SetRenderState(RenderState::ZWRITEENABLE, RenderState::RS_FALSE);
+
    RenderCommand* cmd = m_renderFrame->NewCommand();
    float depth;
    if (g_pplayer->m_renderer == nullptr)

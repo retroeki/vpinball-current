@@ -8,6 +8,7 @@
 #include "renderer/RenderCommand.h"
 #include "renderer/Shader.h"
 #include "renderer/VRDevice.h"
+#include "core/versus/VersusLink.h"
 
 const AntiStretchHelper Ball::m_ash;
 unsigned int Ball::m_nextBallID = 0;
@@ -291,13 +292,21 @@ void Ball::Render(const unsigned int renderMask)
     || (isReflectionPass && !m_d.m_reflectionEnabled))
       return;
 
+   // The photos of a versus match are taken without balls, but for one that shows what the ball looks like
+   Vertex3Ds pose;
+   const bool posing = g_versus && g_versus->Poses(&m_hitBall, pose);
+   if (!posing && g_versus && g_versus->Hides(&m_hitBall))
+      return;
+   const Vertex3Ds ballPos = posing ? pose : m_hitBall.m_d.m_pos;
+   const bool lockedInKicker = !posing && m_hitBall.m_d.m_lockedInKicker;
+
    // Adapt z position of ball
-   const float zheight = m_hitBall.m_d.m_lockedInKicker ? (m_hitBall.m_d.m_pos.z - m_hitBall.m_d.m_radius) : m_hitBall.m_d.m_pos.z;
-   Vertex3Ds pos(m_hitBall.m_d.m_pos.x, m_hitBall.m_d.m_pos.y, zheight);
+   const float zheight = lockedInKicker ? (ballPos.z - m_hitBall.m_d.m_radius) : ballPos.z;
+   Vertex3Ds pos(ballPos.x, ballPos.y, zheight);
 
    // Don't draw reflection if the ball is not on the playfield (e.g. on a ramp/kicker), except if explicitly asked too
    if (isReflectionPass && !m_d.m_forceReflection 
-      && ((zheight > m_hitBall.m_d.m_radius + 3.0f) || m_hitBall.m_d.m_lockedInKicker || (m_hitBall.m_d.m_pos.z < m_hitBall.m_d.m_radius - 0.1f)))
+      && ((zheight > m_hitBall.m_d.m_radius + 3.0f) || lockedInKicker || (ballPos.z < m_hitBall.m_d.m_radius - 0.1f)))
       return;
 
    if (isUIPass)
@@ -320,9 +329,9 @@ void Ball::Render(const unsigned int renderMask)
 
    // collect the x nearest lights that can reflect on balls
    vector<Light*>& reflectedLights = g_pplayer->m_renderer->m_ballReflectedLights;
-   std::ranges::sort(reflectedLights.begin(), reflectedLights.end(), [this](const Light* const pLight1, const Light* const pLight2) {
-      const float dist1 = Vertex3Ds(pLight1->m_d.m_vCenter.x - m_hitBall.m_d.m_pos.x, pLight1->m_d.m_vCenter.y - m_hitBall.m_d.m_pos.y, pLight1->m_d.m_meshRadius + pLight1->m_surfaceHeight - m_hitBall.m_d.m_pos.z).LengthSquared(); //!! z pos
-      const float dist2 = Vertex3Ds(pLight2->m_d.m_vCenter.x - m_hitBall.m_d.m_pos.x, pLight2->m_d.m_vCenter.y - m_hitBall.m_d.m_pos.y, pLight2->m_d.m_meshRadius + pLight2->m_surfaceHeight - m_hitBall.m_d.m_pos.z).LengthSquared(); //!! z pos
+   std::ranges::sort(reflectedLights.begin(), reflectedLights.end(), [&ballPos](const Light* const pLight1, const Light* const pLight2) {
+      const float dist1 = Vertex3Ds(pLight1->m_d.m_vCenter.x - ballPos.x, pLight1->m_d.m_vCenter.y - ballPos.y, pLight1->m_d.m_meshRadius + pLight1->m_surfaceHeight - ballPos.z).LengthSquared(); //!! z pos
+      const float dist2 = Vertex3Ds(pLight2->m_d.m_vCenter.x - ballPos.x, pLight2->m_d.m_vCenter.y - ballPos.y, pLight2->m_d.m_meshRadius + pLight2->m_surfaceHeight - ballPos.z).LengthSquared(); //!! z pos
       return dist1 < dist2;
    });
    #if defined(ENABLE_OPENGL) || defined(ENABLE_BGFX)
@@ -385,7 +394,7 @@ void Ball::Render(const unsigned int renderMask)
    float Roughness = 0.8f;
    if (!reflectedLights.empty())
    {
-       const float dist = Vertex3Ds(reflectedLights[0]->m_d.m_vCenter.x - m_hitBall.m_d.m_pos.x, reflectedLights[0]->m_d.m_vCenter.y - m_hitBall.m_d.m_pos.y, reflectedLights[0]->m_d.m_meshRadius + reflectedLights[0]->m_surfaceHeight - m_hitBall.m_d.m_pos.z).Length(); //!! z pos
+       const float dist = Vertex3Ds(reflectedLights[0]->m_d.m_vCenter.x - ballPos.x, reflectedLights[0]->m_d.m_vCenter.y - ballPos.y, reflectedLights[0]->m_d.m_meshRadius + reflectedLights[0]->m_surfaceHeight - ballPos.z).Length(); //!! z pos
        Roughness = min(max(dist*0.006f, 0.4f), Roughness);
    }
    const vec4 rwem(exp2f(10.0f * Roughness + 1.0f), 0.f, 1.f, 0.05f);
@@ -402,7 +411,7 @@ void Ball::Render(const unsigned int renderMask)
       const Matrix3D &mvp = g_pplayer->m_renderer->GetMVP().GetModelViewProj(0);
       bool invalid = false;
       float xMin = FLT_MAX, yMin = FLT_MAX, xMax = -FLT_MAX, yMax = -FLT_MAX;
-      invalid = m_ash.computeProjBounds(mvp, m_hitBall.m_d.m_pos.x, m_hitBall.m_d.m_pos.y, zheight, m_hitBall.m_d.m_radius, xMin, xMax, yMin, yMax);
+      invalid = m_ash.computeProjBounds(mvp, ballPos.x, ballPos.y, zheight, m_hitBall.m_d.m_radius, xMin, xMax, yMin, yMax);
       if (!invalid)
       {
          // compute size of the rendered ball on viewport, then apply reversed viewport rotation, then compute stretch correction
@@ -441,7 +450,7 @@ void Ball::Render(const unsigned int renderMask)
                 m_hitBall.m_orientation.m_d[0][2], m_hitBall.m_orientation.m_d[1][2], m_hitBall.m_orientation.m_d[2][2], 0.0f,
                 0.f, 0.f, 0.f, 1.f);
    const Matrix3D scale = Matrix3D::MatrixScale(m_hitBall.m_d.m_radius * antiStretch.x, m_hitBall.m_d.m_radius * antiStretch.y, m_hitBall.m_d.m_radius * antiStretch.y);
-   //const Matrix3D trans = Matrix3D::MatrixTranslate(m_hitBall.m_d.m_pos.x, m_hitBall.m_d.m_pos.y, zheight);
+   //const Matrix3D trans = Matrix3D::MatrixTranslate(ballPos.x, ballPos.y, zheight);
    //const Matrix3D m3D_full = rot * scale * trans;
    //m_rd->m_ballShader->SetMatrix(SHADER_orientation, &m3D_full);
 
@@ -473,10 +482,10 @@ void Ball::Render(const unsigned int renderMask)
    // Note that this code must be kept in sync with the ball motion blur code
    ShaderState *ss = m_rd->GetCurrentPass()->m_commands.back()->GetShaderState();
    m_rd->AddBeginOfFrameCmd(
-      [this, rot, scale, ss]()
+      [this, rot, scale, ss, posing, pose]()
       {
-         vec3 posl = m_hitBall.m_d.m_pos + m_rd->GetPredictedDisplayDelayInS() * m_hitBall.m_d.m_vel;
-         if (m_hitBall.m_d.m_lockedInKicker)
+         vec3 posl = posing ? pose : m_hitBall.m_d.m_pos + m_rd->GetPredictedDisplayDelayInS() * m_hitBall.m_d.m_vel;
+         if (!posing && m_hitBall.m_d.m_lockedInKicker)
             posl.z -= m_hitBall.m_d.m_radius;
          Matrix3D m3D_fulll = rot * scale * Matrix3D::MatrixTranslate(posl);
          ss->SetMatrix(SHADER_orientation, &m3D_fulll.m[0][0]);
@@ -502,7 +511,7 @@ void Ball::Render(const unsigned int renderMask)
    #endif
 
    // ball trails (except in reflection passes)
-   if (g_pplayer->m_renderer->m_trailForBalls && g_pplayer->m_renderer->m_ballTrailStrength > 0.f && !isReflectionPass)
+   if (g_pplayer->m_renderer->m_trailForBalls && g_pplayer->m_renderer->m_ballTrailStrength > 0.f && !isReflectionPass && !posing)
    {
       Vertex3D_NoTex2 vertices[MAX_BALL_TRAIL_POS * 2];
       unsigned int nVertices = 0;

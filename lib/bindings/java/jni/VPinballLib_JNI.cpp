@@ -668,6 +668,51 @@ JNIEXPORT jstring JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetPlayC
    return env->NewStringUTF(s.c_str());
 }
 
+// Live versus (see VPinballLib_C.h).
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballSetVersus(JNIEnv* env, jobject obj, jboolean on) { return VPinballSetVersus(on ? 1 : 0); }
+
+JNIEXPORT jbyteArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusLayout(JNIEnv* env, jobject obj)
+{
+   int n = 0;
+   char* const s = VPinballCopyVersusLayout(&n);
+   if (!s) return nullptr;
+   jbyteArray result = env->NewByteArray(n);
+   if (result) env->SetByteArrayRegion(result, 0, n, reinterpret_cast<const jbyte*>(s));
+   VPinballFreeVersus(s);
+   return result;
+}
+
+JNIEXPORT jbyteArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusState(JNIEnv* env, jobject obj)
+{
+   int n = 0;
+   uint8_t* const s = VPinballCopyVersusState(&n);
+   if (!s) return nullptr;
+   jbyteArray result = env->NewByteArray(n);
+   if (result) env->SetByteArrayRegion(result, 0, n, reinterpret_cast<const jbyte*>(s));
+   VPinballFreeVersus(s);
+   return result;
+}
+
+// What the numbers are: see VersusLink::Picture.
+JNIEXPORT jintArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusPicture(JNIEnv* env, jobject obj)
+{
+   int n = 0;
+   uint32_t* const p = VPinballCopyVersusPicture(&n);
+   if (!p) return nullptr;
+   jintArray result = env->NewIntArray(n);
+   if (result) env->SetIntArrayRegion(result, 0, n, reinterpret_cast<const jint*>(p));
+   VPinballFreeVersus(p);
+   return result;
+}
+
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballSetVersusEffects(JNIEnv* env, jobject obj, jint effects) { return VPinballSetVersusEffects((uint32_t)effects); }
+
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballSetVersusRoom(JNIEnv* env, jobject obj, jfloat top, jfloat bottom) { return VPinballSetVersusRoom(top, bottom); }
+
+JNIEXPORT jfloat JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusTableTop(JNIEnv* env, jobject obj) { return VPinballGetVersusTableTop(); }
+
+JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusBall(JNIEnv* env, jobject obj) { return VPinballGetVersusBall(); }
+
 // Tournament games: [ballMoved (0/1), blockedCount, locked (0/1), startPresses, creditPresses].
 // Null when no table is running.
 JNIEXPORT jlongArray JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetTournamentState(JNIEnv* env, jobject obj)

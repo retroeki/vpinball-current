@@ -193,6 +193,23 @@ VPINBALLAPI void VPinballFreePlayCheckLog(char* log);
 // tournament game. Returns 1 when there is one, 0 otherwise.
 VPINBALLAPI int VPinballGetPlayCheckBeat(uint32_t* ms, char* tail, int maxTail);
 
+// Live versus. Set before the table starts; the rest answers nothing unless it was on.
+VPINBALLAPI int VPinballSetVersus(int on);
+// Each returns malloc'd memory, or null when there is nothing (yet). Free with VPinballFreeVersus.
+VPINBALLAPI char* VPinballCopyVersusLayout(int* length);
+VPINBALLAPI uint8_t* VPinballCopyVersusState(int* length);
+// Null until it has been taken. length: how many numbers. What they are: see VersusLink::Picture.
+VPINBALLAPI uint32_t* VPinballCopyVersusPicture(int* length);
+VPINBALLAPI void VPinballFreeVersus(void* p);
+// Attacks at work on this table: 1 tired flippers, 2 swapped buttons, 4 magnet, 8 shaking cabinet.
+VPINBALLAPI int VPinballSetVersusEffects(uint32_t effects);
+// Before the table starts: on an upright screen the table begins at top at the earliest and does not end below bottom, shares of the height.
+VPINBALLAPI int VPinballSetVersusRoom(float top, float bottom);
+// Where the table begins now, below 0 when that is not known.
+VPINBALLAPI float VPinballGetVersusTableTop(void);
+// The ball being played, as the script of a table without a ROM counts it. 0: none, or not known.
+VPINBALLAPI int VPinballGetVersusBall(void);
+
 // First-run NVRAM generation (PinMAME ROM tables). Boots the ROM HEADLESSLY via
 // libpinmame (no player / renderer / SDL surface / B2S) to create <rom>.nv when
 // it is missing, so the first real launch is immediately playable instead of

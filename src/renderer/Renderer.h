@@ -24,6 +24,7 @@ public:
    colorFormat GetRenderFormat() const { return m_pOffscreenBackBufferTexture1->GetColorFormat(); }
 
    void InitLayout(const float xpixoff = 0.f, const float ypixoff = 0.f);
+   void ShowDepth(RenderTarget* outputRT); // instead of the picture, for a versus match to read back
    ModelViewProj& GetMVP() { return *m_mvp; }
    const ModelViewProj& GetMVP() const { return *m_mvp; }
    Vertex3Ds Unproject(const int width, const int height, const Vertex3Ds& point) const;
