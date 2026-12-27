@@ -213,6 +213,7 @@ unsigned int VersusLink::FlipperAction(unsigned int action, unsigned int other, 
    // A button that is let go must end what it began, also when the attack started or ended in between
    if (pressed)
    {
+      m_played = true;
       const unsigned int as = (m_effects.load(std::memory_order_relaxed) & SWAP) ? other : action;
       m_pressedAs[action] = as;
       return as;
@@ -223,6 +224,24 @@ unsigned int VersusLink::FlipperAction(unsigned int action, unsigned int other, 
    const unsigned int as = it->second;
    m_pressedAs.erase(it);
    return as;
+}
+
+bool VersusLink::Holds(unsigned int action, bool pressed)
+{
+   const InputManager &input = m_player->m_pininput;
+   if (action != input.GetStartActionId() && action != input.GetLaunchBallActionId() && action != input.GetLockbarActionId())
+      return false;
+   if (pressed)
+   {
+      if (!Holding())
+      {
+         m_played = true;
+         return false;
+      }
+      m_held.push_back(action);
+      return true;
+   }
+   return std::erase(m_held, action) > 0; // of a press the script did not get
 }
 
 void VersusLink::Attacks(uint32_t ms)
@@ -327,8 +346,8 @@ void VersusLink::BuildLayout()
    {
       const FlipperMoverObject &f = flippers[i]->m_flipperMover;
       const Vertex2D &c = f.m_hitcircleBase.center;
-      AppendF(j, "%s[%d,%d,%d,%d,%d,%.1f,%.1f]", i ? "," : "", (int)(c.x - m_left), (int)(c.y - m_top), (int)f.m_flipperradius, (int)f.m_hitcircleBase.radius, (int)f.m_endradius,
-         RADTOANG(f.m_angleStart), RADTOANG(f.m_angleEnd));
+      AppendF(j, "%s[%d,%d,%d,%d,%d,%.1f,%.1f,%d,%d]", i ? "," : "", (int)(c.x - m_left), (int)(c.y - m_top), (int)f.m_flipperradius, (int)f.m_hitcircleBase.radius, (int)f.m_endradius,
+         RADTOANG(f.m_angleStart), RADTOANG(f.m_angleEnd), (int)f.m_hitcircleBase.m_hitBBox.zlow, (int)f.m_hitcircleBase.m_hitBBox.zhigh);
       if (f.m_flipperradius < 40.f) // a flipper used as a gate or a toy
          continue;
       if (!low[0] || c.y > low[0]->m_hitcircleBase.center.y)
@@ -480,7 +499,7 @@ void VersusLink::Photograph(uint32_t ms)
    switch (m_shoot)
    {
    case Shoot::WAIT:
-      if (m_photos > 0 && m_power > 0) // somebody plays: the best so far has to do
+      if (m_photos > 0 && m_played) // somebody plays: the best so far has to do
          EndPhoto(false, ms);
       else if (ms >= m_shootAt && (BallsRest() || ms >= m_shootAt + (m_photos == 0 ? 1500 : 6000)))
       {
@@ -530,6 +549,7 @@ void VersusLink::Photograph(uint32_t ms)
 
    case Shoot::DOWN:
    case Shoot::UP:
+      HoldFlippers();
       if (frame == FAILED || ms - m_askedAt > 3000)
       {
          PLOGE << "Versus: no photo, flippers " << (m_shoot == Shoot::UP ? "up" : "down");
@@ -551,6 +571,7 @@ void VersusLink::Photograph(uint32_t ms)
       break;
 
    case Shoot::RISE:
+      HoldFlippers();
       if (ms >= m_shootAt)
       {
          m_shoot = Shoot::UP;
@@ -585,7 +606,7 @@ void VersusLink::TakeDown(uint32_t ms)
 
 void VersusLink::Rise(uint32_t ms)
 {
-   if (m_power == 0)
+   if (!m_played)
       RaiseFlippers(true);
    m_shoot = Shoot::RISE;
    m_shootAt = ms + 250; // up in 50; scripts move the meshes after them
@@ -691,6 +712,21 @@ bool VersusLink::BallShows() const
 
 void VersusLink::EndPhoto(bool good, uint32_t ms)
 {
+   if (good)
+   {
+      float least = m_raised.empty() ? 0.f : 1.f;
+      for (const HitFlipper *const f : m_raised)
+         least = std::min(least, f->m_flipperMover.GetStrokeRatio());
+      size_t changed = 0;
+      for (size_t i = 0; i < m_down.size(); i++)
+         for (int c = 0; c < 24; c += 8)
+            if (std::abs((int)((m_down[i] >> c) & 0xFF) - (int)((m_framePixels[i] >> c) & 0xFF)) > 24)
+            {
+               changed++;
+               break;
+            }
+      PLOGI << "Versus: " << m_raised.size() << " flippers raised, " << (int)lroundf(least * 100.f) << "% up, " << changed << " pixels changed" << (m_played ? ", somebody plays" : "");
+   }
    RaiseFlippers(false);
    m_posing = nullptr;
    {
@@ -721,7 +757,7 @@ void VersusLink::EndPhoto(bool good, uint32_t ms)
       PLOGI << "Versus: photo " << m_photos << ", " << m_frameW << " x " << m_frameH << ", light " << light;
    }
    m_down.clear();
-   if (m_light < DARK && m_photos < MAX_PHOTOS && m_power == 0)
+   if (m_light < DARK && m_photos < MAX_PHOTOS && !m_played)
    {
       m_shoot = Shoot::WAIT;
       m_shootAt = ms + 3000;
@@ -737,6 +773,13 @@ void VersusLink::EndPhoto(bool good, uint32_t ms)
       BuildPicture();
    m_pictureDone = true;
    m_pictureMore = 0;
+}
+
+// A script may let them go again, as some do while they set the table up
+void VersusLink::HoldFlippers()
+{
+   for (HitFlipper *const f : m_raised)
+      f->m_flipperMover.SetSolenoidState(true);
 }
 
 void VersusLink::RaiseFlippers(bool up)

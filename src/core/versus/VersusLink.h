@@ -32,6 +32,7 @@ public:
       SWAP = 2,  // left and right flipper buttons change places
       PULL = 4,  // a magnet between the flippers
       SHAKE = 8, // the cabinet is shoved about
+      HOLD = 16, // no attack: nobody can start a game before the match does
    };
 
    // Any thread
@@ -73,6 +74,8 @@ public:
    void OnHit(const IEditable *part, const HitBall *ball); // a ball hit this part of the table; the ball may be unknown
    float FlipperStrength() const { return (m_effects.load(std::memory_order_relaxed) & WEAK) ? 0.55f : 1.f; }
    unsigned int FlipperAction(unsigned int action, unsigned int other, bool pressed); // the button the script gets
+   bool Holds(unsigned int action, bool pressed); // the script does not get this one
+   bool Holding() const { return (m_effects.load(std::memory_order_relaxed) & HOLD) != 0; }
 
 private:
    explicit VersusLink(Player *player);
@@ -88,6 +91,7 @@ private:
    bool BallShows() const;
    void EndPhoto(bool good, uint32_t ms);
    void RaiseFlippers(bool up);
+   void HoldFlippers();
    bool BallsRest() const;
    static bool IsToy(const HitBall *ball);
    void TakeSnapshot(uint32_t ms);
@@ -141,6 +145,8 @@ private:
    int m_photos = 0;
    std::vector<uint32_t> m_down;        // the photo with the flippers down, while the other one is taken
    std::vector<HitFlipper *> m_raised;
+   bool m_played = false;               // somebody pressed a button of the game; a ball can hit things without that
+   std::vector<unsigned int> m_held;    // the buttons that were pressed while HOLD was on
    bool m_depthTried = false;
    std::vector<uint16_t> m_depth;       // of one photo, see Picture
    int m_depthW = 0, m_depthH = 0;

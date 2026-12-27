@@ -780,7 +780,7 @@ void InputManager::PushTouchEvent(SDL_FingerID fingerId, float relativeX, float 
          if (++m_touchRegionHold[i] == 1)
          {
             m_inputActions[region.actionId]->SetDirectState(region.directStateSlot, true);
-            if (region.actionId == GetStartActionId())
+            if (region.actionId == GetStartActionId() && !(g_versus && g_versus->Holding()))
                fireEmStartDIK(true);
          }
       }
@@ -813,6 +813,8 @@ void InputManager::CreateInputActions()
          [](const InputAction& action, bool, bool isPressed)
          {
             if (g_pplayer->m_liveUI->IsInGameUIOpened())
+               return;
+            if (g_versus && g_versus->Holds(action.GetActionId(), isPressed)) // the match has not begun yet
                return;
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };

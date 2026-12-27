@@ -820,7 +820,7 @@ void Shader::SetMaterial(const Material* const mat, const bool has_alpha)
 
 void Shader::SetAlphaTestValue(const float value)
 {
-   SetFloat(SHADER_alphaTestValue, g_versus && g_versus->TakingDepth() ? max(value, 0.5f) : value); // see SetTechniqueMaterial
+   SetFloat(SHADER_alphaTestValue, g_versus && g_versus->TakingDepth() ? max(value, 0.8f) : value); // see SetTechniqueMaterial
 }
 
 void Shader::SetFlasherData(const vec4& c1, const vec4& c2)
