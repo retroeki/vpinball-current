@@ -275,9 +275,17 @@ std::string SimpleScriptPatcher::PatchMultiplicationInSubCall(const std::string&
     // The trailing-char guard below additionally blocks ( = ) which indicate array
     // access / assignment / outer expression. A trailing `,` is allowed because it is
     // the multi-arg sub-call form (which is the *common* Bug 54177 case).
-    static const RE2 p(R"((?im)(^[ \t]*|:[ \t]*)(\w+(?:\.\w+(?:\([^()]*\))?)*)[ \t]+\(([^),]+)\)\s*\*\s*(\d+)([ \t]*[^\r\n]*))");
+    //
+    // A statement keyword is not a callee: `If (x)*0.42 + y < 0 Then` is an expression, which
+    // Wine parses as it stands (Jurassic Park LE (Stern 2019) v1.3 stopped compiling on it).
+    // The factor is a whole number or a decimal, never the part before the point.
+    static const RE2 p(R"((?im)(^[ \t]*|:[ \t]*)(\w+(?:\.\w+(?:\([^()]*\))?)*)[ \t]+\(([^),]+)\)\s*\*\s*(\d+(?:\.\d+)?)([ \t]*[^\r\n]*))");
 
     r = RE2ReplaceWithCallback(r, p, [&count](const RE2Match& m) -> std::string {
+        std::string callee = m[2];
+        for (auto& c : callee) c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+        if (callee == "if" || callee == "elseif" || callee == "while" || callee == "case")
+            return std::string(m[0]);
         std::string trailing = m[5];
         // Don't transform if followed by ( or = or )
         // These indicate array access/assignment or we're inside a larger expression
