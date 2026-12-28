@@ -2,6 +2,9 @@
 
 #include "core/stdafx.h"
 #include "VPXPluginAPIImpl.h"
+#ifdef __LIBVPINBALL__
+#include "lib/src/VPinballLib.h"
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////
 // General information API
@@ -479,6 +482,7 @@ void VPXPluginAPIImpl::UpdateSetting(const std::string& pluginId, MsgPI::MsgPlug
 void VPXPluginAPIImpl::OnGameStart()
 {
    assert(m_dmdSources.empty());
+   m_tableStarted = true;
    const auto& msgApi = MsgPI::MsgPluginManager::GetInstance().GetMsgAPI();
 
    unsigned int onDisplayGetSrcMsgId = msgApi.GetMsgID(CTLPI_NAMESPACE, CTLPI_DISPLAY_GET_SRC_MSG);
@@ -522,6 +526,7 @@ void VPXPluginAPIImpl::OnGameStart()
 
 void VPXPluginAPIImpl::OnGameEnd()
 {
+   m_tableStarted = false;
    const auto& msgApi = MsgPI::MsgPluginManager::GetInstance().GetMsgAPI();
 
    unsigned int onDisplayGetSrcMsgId = msgApi.GetMsgID(CTLPI_NAMESPACE, CTLPI_DISPLAY_GET_SRC_MSG);
@@ -694,6 +699,7 @@ VPXPluginAPIImpl::VPXPluginAPIImpl() : m_apiThread(std::this_thread::get_id())
       []() { /* Load: nothing to do */ });
    m_vpxPlugin->Load(&MsgPI::MsgPluginManager::GetInstance().GetMsgAPI());
    msgApi.SubscribeMsg(m_vpxPlugin->m_endpointId, msgApi.GetMsgID(VPXPI_NAMESPACE, VPXPI_MSG_GET_API), &OnGetVPXPluginAPI, nullptr);
+   msgApi.SubscribeMsg(m_vpxPlugin->m_endpointId, msgApi.GetMsgID(VPXPI_NAMESPACE, VPXPI_MSG_GAME_WAIT), &OnGameWait, nullptr);
 
    // Logging API
    m_loggingApi.Log = PluginLog;
@@ -708,6 +714,26 @@ VPXPluginAPIImpl::VPXPluginAPIImpl() : m_apiThread(std::this_thread::get_id())
    m_scriptableApi.OnError = OnScriptError;
    m_scriptableApi.GetClassDef = GetClassDef;
    msgApi.SubscribeMsg(m_vpxPlugin->m_endpointId, msgApi.GetMsgID(SCRIPTPI_NAMESPACE, SCRIPTPI_MSG_GET_API), &OnGetScriptablePluginAPI, nullptr);
+}
+
+// A plugin keeps the table's start waiting for its game (VPXGameWaitMsg)
+void VPXPluginAPIImpl::OnGameWait(const unsigned int msgId, void* userData, void* msgData)
+{
+   if (!msgData)
+      return;
+   VPXGameWaitMsg* const wait = static_cast<VPXGameWaitMsg*>(msgData);
+   const bool closing = g_pplayer == nullptr || (g_pplayer->GetCloseState() != Player::CS_PLAYING && g_pplayer->GetCloseState() != Player::CS_USER_INPUT);
+   wait->stop = (closing || GetInstance().m_tableStarted) ? 1 : 0;
+#ifdef __LIBVPINBALL__
+   if (!closing)
+   {
+      VPinballLib::GameWaitData data { wait->state, wait->text ? wait->text : "" };
+      VPinballLib::VPinballLib::SendEvent(VPINBALL_EVENT_GAME_WAIT, &data);
+   }
+#endif
+   // What the game's thread hands over meanwhile (its sound) is taken now: it would all come at once when the table starts
+   if (wait->state == VPXPI_GAME_WAIT_WAITING && !wait->stop)
+      MsgPI::MsgPluginManager::GetInstance().ProcessAsyncCallbacks();
 }
 
 void VPXPluginAPIImpl::OnGetVPXPluginAPI(const unsigned int msgId, void* userData, void* msgData)

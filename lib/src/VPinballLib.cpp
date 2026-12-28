@@ -756,6 +756,14 @@ void VPinballLib::SetEventCallback(VPinballEventCallback callback)
                jsonData = jsonString.c_str();
                break;
             }
+            case VPINBALL_EVENT_GAME_WAIT: {
+               GameWaitData* gameWaitData = (GameWaitData*)data;
+               j["state"] = gameWaitData->state;
+               j["text"] = gameWaitData->text;
+               jsonString = j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+               jsonData = jsonString.c_str();
+               break;
+            }
             case VPINBALL_EVENT_COMMAND: {
                CommandData* commandData = (CommandData*)data;
                j["command"] = commandData->command;

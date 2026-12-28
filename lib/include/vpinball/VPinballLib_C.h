@@ -56,7 +56,10 @@ typedef enum {
    // The ScoreView's source size (chosen layout, or PUP video as fallback) changed to a
    // new non-zero value. No payload: hosts re-query VPinballGetScoreViewSourceSize and
    // re-fit the embedded DMD box, instead of trusting a one-shot probe at table start.
-   VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE
+   VPINBALL_EVENT_SCOREVIEW_SOURCE_SIZE,
+   // The table's start waits for its game, a program of its own that takes a while to load.
+   // state: 1 waiting (sent about once a second), 0 the wait is over, -1 the game does not run (text: why).
+   VPINBALL_EVENT_GAME_WAIT
 } VPINBALL_EVENT;
 
 // Callbacks

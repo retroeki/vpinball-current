@@ -31,6 +31,7 @@
 
 // Core VPX messages
 #define VPXPI_MSG_GET_API               "GetAPI"              // Get the main VPX plugin API
+#define VPXPI_MSG_GAME_WAIT             "GameWait"            // Broadcasted with a VPXGameWaitMsg by a plugin that keeps the table's script waiting while its game starts
 
 // Core VPX events
 #define VPXPI_EVT_ON_GAME_START         "OnGameStart"         // Broadcasted during player creation, before script initialization
@@ -42,6 +43,18 @@
 // Ancillary window rendering
 #define VPXPI_MSG_GET_AUX_RENDERER      "GetAuxRenderer"      // Broadcasted with a GetAncillaryRendererMsg to discover ancillary window renderer implemented in plugins
 #define VPXPI_EVT_AUX_RENDERER_CHG      "AuxRendererChanged"  // Broadcasted when an ancillary renderer is added or removed
+
+// A game that is a program of its own takes a while to start. The plugin that runs it broadcasts this every so often
+// while the table's script waits for it, and once at the end. VPX shows it to the player and says whether to go on.
+#define VPXPI_GAME_WAIT_FAILED  (-1)      // the game does not run: text says why
+#define VPXPI_GAME_WAIT_DONE    0         // the game is there, or the wait was given up
+#define VPXPI_GAME_WAIT_WAITING 1
+typedef struct VPXGameWaitMsg
+{
+   int state;              // VPXPI_GAME_WAIT_xxx
+   const char* text;       // Request: UTF-8, may be null
+   int stop;               // Response: 1 when the table must not wait (it is being closed, or it is played already)
+} VPXGameWaitMsg;
 
 typedef void* VPXTexture;
 

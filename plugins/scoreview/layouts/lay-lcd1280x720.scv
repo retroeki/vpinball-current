@@ -1,0 +1,11 @@
+# Default layout for a 16:9 LCD, 1280x720 (Spooky Pinball)
+# Drawn as a plain image: on a phone its pixels are too small for dots
+
+Width: 1280
+Height: 720
+Fit: Contain
+
+Visuals:
+	- DMD:
+		Rect: [0,0,1280,720]
+		Size: [1280, 720]
