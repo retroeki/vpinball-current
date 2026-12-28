@@ -53,6 +53,8 @@ private:
    // VPX API
    std::shared_ptr<MsgPI::MsgPlugin> m_vpxPlugin;
    static void OnGetVPXPluginAPI(const unsigned int msgId, void* userData, void* msgData);
+   static void OnGameWait(const unsigned int msgId, void* userData, void* msgData);
+   bool m_tableStarted = false; // the table's script has run its start
    VPXPluginAPI m_api;
    const std::thread::id m_apiThread;
 
