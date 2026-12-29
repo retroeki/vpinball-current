@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ScriptBall.h"
+#include "renderer/ViewSetup.h"
 
 class HitBall;
 class IEditable;
@@ -33,6 +34,7 @@ public:
       PULL = 4,  // a magnet between the flippers
       SHAKE = 8, // the cabinet is shoved about
       HOLD = 16, // no attack: nobody can start a game before the match does
+      SEEN = 32, // no attack: the loading screen goes, so no more photos, and the camera belongs to the player
    };
 
    // Any thread
@@ -46,15 +48,14 @@ public:
    //   14 1 when there are distances, 15 the smallest, 16 the step from one to the next
    //   17 the side of the ball's photo or 0, 18 1 when a ball is drawn as round as it can be (ball anti stretch)
    //   19 0, or while more photos are to come how many were taken: the best so far is here
-   // then width * height pixels, 0xAARRGGBB: a photo of the table as it is drawn here, and below it another with the
+   // then width * height pixels, 0xAARRGGBB: a photo of the table from straight above, and below it another with the
    // flippers up. Without photos the flat playfield image, once. Then for every pixel of one photo how far away (w) what
    // is seen there is, two to a number, the low half first, counted in steps from 1, 0: nothing there. Then the ball.
    static std::vector<uint32_t> Picture();
    static constexpr int PICTURE_HEAD = 20;
    static void SetEffects(uint32_t effects);
-   // On an upright screen the table is moved down until it begins at top, and never ends below bottom (shares of the height)
+   // On an upright screen the table fills the room from top to bottom, shares of the height. At any time; 0: as it is.
    static void SetRoom(float top, float bottom);
-   static float TableTop(); // where it begins now; below 0: not known
    static int BallNumber(); // the ball being played, as a script without a ROM counts it; 0: none, or not known
 
    // Render thread: the frame Photograph() asked for
@@ -65,9 +66,14 @@ public:
    static void Create(Player *player);
    static void Destroy();
    void OnPhysicsCycle();               // every 1 ms cycle
-   void OnCamera(const Matrix3D &worldViewProj) { m_camera = worldViewProj; } // every frame
-   float MoveDown(const Matrix3D &worldViewProj, bool upright); // by this share of the height
-   bool Photographing() const { return m_shoot != Shoot::WAIT && m_shoot != Shoot::DONE; } // the score display stays out of it
+   ViewSetup View(const ViewSetup &own, float aspect); // the camera: the player's own is only read, and stays as it is saved
+   float MoveDown(const Matrix3D &worldViewProj) const; // the picture, by this share of the height
+   void OnCamera(const Matrix3D &worldViewProj) // every frame
+   {
+      m_camera = worldViewProj;
+      m_frames++;
+   }
+   bool Photographing() const { return m_shoot > Shoot::WAIT && m_shoot < Shoot::BACK; } // the score display stays out of it
    bool Hides(const HitBall *ball) const; // from the photos: the other player's app draws it
    bool TakingDepth() const { return m_shoot == Shoot::DEPTH; } // the depth buffer is shown instead of the picture
    bool Poses(const HitBall *ball, Vertex3Ds &where) const; // for its own photo this ball is drawn somewhere else
@@ -83,13 +89,18 @@ private:
    void BuildLayout();
    void BuildPicture();
    void Photograph(uint32_t ms);
-   void AskForFrame(uint32_t ms);
-   void TakeDown(uint32_t ms);
+   void AskForFrame();
+   uint32_t AskedFor() const;           // for so long already
+   void TakeDown();
    void Rise(uint32_t ms);
    bool DepthFits() const;
    bool FindPose();
    bool BallShows() const;
    void EndPhoto(bool good, uint32_t ms);
+   void Look();
+   ViewSetup FromAbove(float aspect) const;
+   ViewSetup InRoom(const ViewSetup &own, float aspect) const;
+   bool Reach(const Matrix3D &worldViewProj, float &top, float &bottom) const;
    void RaiseFlippers(bool up);
    void HoldFlippers();
    bool BallsRest() const;
@@ -104,6 +115,7 @@ private:
 
    Player *const m_player;
    std::atomic<uint32_t> m_effects { 0 };
+   uint32_t m_lastMs = 0;
    uint32_t m_nextSnapshotMs = 0;
    uint32_t m_nextShakeMs = 0;
    uint32_t m_nextBallMs = 0;
@@ -135,19 +147,25 @@ private:
    bool m_pictureRound = false;
    bool m_pictureDone = false;
    int m_pictureMore = 0;
-   std::atomic<float> m_tableTop { -1.f };
 
-   enum class Shoot { WAIT, DEPTH, DOWN, BALL, RISE, UP, DONE };
+   bool m_above = true;                 // the camera; game thread, like all of these down to m_frame
+   int m_frames = 0;                    // drawn since it moved
+   float m_roomTop = 0.f, m_roomBottom = 1.f;
+   bool m_inRoom = false;
+   ViewSetup m_ownView, m_roomView;     // the player's, and what InRoom made of it
+   float m_viewFor[3] = {};             // for this aspect and room
+   enum class Shoot { WAIT, DEPTH, DOWN, BALL, RISE, UP, BACK, DONE };
    enum : int { NOTHING, ASKED, ARRIVED, FAILED };
-   Shoot m_shoot = Shoot::WAIT;         // game thread, like all of these down to m_frame
+   Shoot m_shoot = Shoot::WAIT;
    Matrix3D m_camera;
-   uint32_t m_shootAt = 0, m_askedAt = 0;
+   uint32_t m_shootAt = 0;
+   uint32_t m_askedAt = 0;              // SteadyMs()
    int m_photos = 0;
    std::vector<uint32_t> m_down;        // the photo with the flippers down, while the other one is taken
    std::vector<HitFlipper *> m_raised;
    bool m_played = false;               // somebody pressed a button of the game; a ball can hit things without that
    std::vector<unsigned int> m_held;    // the buttons that were pressed while HOLD was on
-   bool m_depthTried = false;
+   int m_depths = 0;                    // how often the distances were asked for
    std::vector<uint16_t> m_depth;       // of one photo, see Picture
    int m_depthW = 0, m_depthH = 0;
    float m_depthView[12] = {};
@@ -158,6 +176,7 @@ private:
    bool m_hideBalls = false;
    std::vector<uint32_t> m_ball;        // its photo, while the last one is taken
    float m_light = -1.f;                // how bright the best photo so far is
+   bool m_deep = false;                 // and whether it has distances
    std::atomic<int> m_frame { NOTHING };
    Matrix3D m_frameCamera;              // from here on: written before m_frame says so
    const char *m_frameName = nullptr;

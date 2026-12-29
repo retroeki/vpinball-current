@@ -614,8 +614,6 @@ VPINBALLAPI int VPinballSetVersusRoom(float top, float bottom)
    return 1;
 }
 
-VPINBALLAPI float VPinballGetVersusTableTop(void) { return VersusLink::TableTop(); }
-
 VPINBALLAPI int VPinballGetVersusBall(void) { return VersusLink::BallNumber(); }
 
 VPINBALLAPI int VPinballGetTournamentState(int* locked, int* underway, uint32_t* blockedCount, uint32_t* startPresses, uint32_t* creditPresses)

@@ -13,8 +13,10 @@
 #include "renderer/RenderDevice.h"
 #include "renderer/Renderer.h"
 #include "renderer/Texture.h"
+#include "math/ModelViewProj.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -33,12 +35,20 @@ constexpr float CUT_Z = 25.f;             // the height of a ball's middle on th
 constexpr size_t MAX_WALLS = 12000;
 constexpr size_t MAX_LAMPS = 400;
 constexpr unsigned int PICTURE_HEIGHT = 1024;
+// The engine's own clocks, msec() and the table's, both begin again when the table has loaded
+uint32_t SteadyMs() { return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 constexpr const char *CAPTURE_PHOTO = "__versus_photo__";
 constexpr const char *CAPTURE_DEPTH = "__versus_depth__";
 constexpr const char *CAPTURE_BALL = "__versus_ball__";
-constexpr int MAX_PHOTOS = 4;             // a table may start in the dark: tried again while nobody plays
+constexpr int MAX_PHOTOS = 4;             // a table may start in the dark: tried again
+constexpr uint32_t AGAIN_MS = 2000;
+constexpr int MAX_DEPTHS = 2;             // the same for the distances, when they did not come
 constexpr float DARK = 30.f;              // of 255, the mean of a photo
 constexpr int MAX_BALL = 96;              // pixels, the side of the ball's photo
+constexpr float BOX_Z = 100.f;            // what counts as the table: up to where a ball on a low ramp is
+constexpr float ABOVE_FOV = 20.f;         // from far away: what is high hardly leans outwards
+constexpr int NEW_FRAMES = 4;             // until the picture on the screen is from where the camera is now
 
 struct CutWall
 {
@@ -124,6 +134,9 @@ VersusLink::VersusLink(Player *player)
    m_top = b.top;
    m_width = std::max(1.f, b.right - b.left);
    m_height = std::max(1.f, b.bottom - b.top);
+   m_roomTop = s_roomTop.load();
+   m_roomBottom = s_roomBottom.load();
+   player->m_renderer->DisableStaticPrePass(true); // the camera is above the table first, see Look
    PLOGI << "Versus: on, table " << m_width << " x " << m_height;
 }
 
@@ -146,6 +159,21 @@ void VersusLink::Destroy()
 void VersusLink::OnPhysicsCycle()
 {
    const uint32_t ms = m_player->m_time_msec;
+   if (ms < m_lastMs) // the table has loaded, and its clock begins again
+   {
+      m_nextSnapshotMs = m_nextBallMs = m_nextShakeMs = 0;
+      m_shootAt = std::min(m_shootAt, ms + 250);
+      m_lastHitMs.clear();
+   }
+   m_lastMs = ms;
+   const float top = s_roomTop.load(), bottom = s_roomBottom.load();
+   if (top != m_roomTop || bottom != m_roomBottom)
+   {
+      m_roomTop = top;
+      m_roomBottom = bottom;
+      if (!m_above)
+         Look();
+   }
    if (!m_layoutBuilt && ms >= LAYOUT_AT_MS)
    {
       m_layoutBuilt = true;
@@ -496,23 +524,28 @@ bool VersusLink::BallsRest() const
 void VersusLink::Photograph(uint32_t ms)
 {
    const int frame = m_frame.load(std::memory_order_acquire);
+   if ((m_effects.load(std::memory_order_relaxed) & SEEN) && m_shoot < Shoot::BACK) // the best so far has to do
+   {
+      EndPhoto(false, ms);
+      return;
+   }
    switch (m_shoot)
    {
    case Shoot::WAIT:
-      if (m_photos > 0 && m_played) // somebody plays: the best so far has to do
+      if (m_photos > 0 && m_played) // somebody plays
          EndPhoto(false, ms);
-      else if (ms >= m_shootAt && (BallsRest() || ms >= m_shootAt + (m_photos == 0 ? 1500 : 6000)))
+      else if (m_frames >= NEW_FRAMES && ms >= m_shootAt && (BallsRest() || ms >= m_shootAt + 1500))
       {
-         m_hideBalls = m_photos == 0 || BallsRest(); // the first is taken behind the loading screen
+         m_hideBalls = true;
          m_photos++;
          m_ball.clear();
-         if (m_depthTried)
-            TakeDown(ms);
+         if (!m_depth.empty() || m_depths >= MAX_DEPTHS)
+            TakeDown();
          else
          {
-            m_depthTried = true;
+            m_depths++;
             m_shoot = Shoot::DEPTH;
-            AskForFrame(ms);
+            AskForFrame();
          }
       }
       break;
@@ -526,17 +559,17 @@ void VersusLink::Photograph(uint32_t ms)
          m_depthNear = m_frameNear;
          m_depthStep = m_frameStep;
          memcpy(m_depthView, m_frameView, sizeof(m_depthView));
-         TakeDown(ms);
+         TakeDown();
       }
-      else if (frame == FAILED || ms - m_askedAt > 1500)
+      else if (frame == FAILED || AskedFor() > 1500)
       {
-         PLOGE << "Versus: no distances";
-         TakeDown(ms);
+         PLOGE << "Versus: no distances" << (frame == FAILED ? "" : ", they took too long");
+         TakeDown();
       }
       break;
 
    case Shoot::BALL:
-      if (frame == ARRIVED || frame == FAILED || ms - m_askedAt > 1500)
+      if (frame == ARRIVED || frame == FAILED || AskedFor() > 1500)
       {
          if (frame == ARRIVED && BallShows())
             m_ball = std::move(m_frameBall);
@@ -550,9 +583,9 @@ void VersusLink::Photograph(uint32_t ms)
    case Shoot::DOWN:
    case Shoot::UP:
       HoldFlippers();
-      if (frame == FAILED || ms - m_askedAt > 3000)
+      if (frame == FAILED || (frame != ARRIVED && AskedFor() > 3000))
       {
-         PLOGE << "Versus: no photo, flippers " << (m_shoot == Shoot::UP ? "up" : "down");
+         PLOGE << "Versus: no photo, flippers " << (m_shoot == Shoot::UP ? "up" : "down") << (frame == FAILED ? "" : ", it took too long");
          EndPhoto(false, ms);
       }
       else if (frame == ARRIVED && m_shoot == Shoot::DOWN)
@@ -561,7 +594,7 @@ void VersusLink::Photograph(uint32_t ms)
          if (m_hideBalls && DepthFits() && FindPose())
          {
             m_shoot = Shoot::BALL;
-            AskForFrame(ms);
+            AskForFrame();
          }
          else
             Rise(ms);
@@ -575,7 +608,20 @@ void VersusLink::Photograph(uint32_t ms)
       if (ms >= m_shootAt)
       {
          m_shoot = Shoot::UP;
-         AskForFrame(ms);
+         AskForFrame();
+      }
+      break;
+
+   case Shoot::BACK:
+      if (m_frames >= NEW_FRAMES)
+      {
+         m_shoot = Shoot::DONE;
+         std::lock_guard<std::mutex> lock(m_mutex);
+         m_framePixels = {};
+         if (m_light < 0.f)
+            BuildPicture();
+         m_pictureDone = true; // the app takes the loading screen away now
+         m_pictureMore = 0;
       }
       break;
 
@@ -583,9 +629,9 @@ void VersusLink::Photograph(uint32_t ms)
    }
 }
 
-void VersusLink::AskForFrame(uint32_t ms)
+void VersusLink::AskForFrame()
 {
-   m_askedAt = ms;
+   m_askedAt = SteadyMs();
    m_frameCamera = m_camera;
    m_frameName = m_shoot == Shoot::DEPTH ? CAPTURE_DEPTH : m_shoot == Shoot::BALL ? CAPTURE_BALL : CAPTURE_PHOTO;
    m_frame.store(ASKED, std::memory_order_release);
@@ -598,10 +644,12 @@ void VersusLink::AskForFrame(uint32_t ms)
       });
 }
 
-void VersusLink::TakeDown(uint32_t ms)
+uint32_t VersusLink::AskedFor() const { return SteadyMs() - m_askedAt; }
+
+void VersusLink::TakeDown()
 {
    m_shoot = Shoot::DOWN;
-   AskForFrame(ms);
+   AskForFrame();
 }
 
 void VersusLink::Rise(uint32_t ms)
@@ -740,16 +788,21 @@ void VersusLink::EndPhoto(bool good, uint32_t ms)
       for (const uint32_t p : m_down)
          sum += ((p >> 16) & 0xFF) * 77 + ((p >> 8) & 0xFF) * 151 + (p & 0xFF) * 28;
       light = (float)(sum >> 8) / (float)m_down.size();
-      if (light > m_light)
+      const bool deep = DepthFits();
+      if (!deep)
+         m_depth.clear(); // they are of another view: asked for again
+      // One with distances is worth a little light, but not a table in the dark
+      if (m_light < 0.f || (deep == m_deep ? light > m_light : deep ? light > 0.8f * m_light : m_light < DARK && light >= DARK))
       {
          m_light = light;
+         m_deep = deep;
          std::lock_guard<std::mutex> lock(m_mutex);
          m_picture = std::move(m_down);
          m_picture.insert(m_picture.end(), m_framePixels.begin(), m_framePixels.end());
          m_pictureW = m_frameW;
          m_pictureH = m_frameH * 2;
          memcpy(m_view, m_frameView, sizeof(m_view));
-         m_pictureDepth = DepthFits() ? m_depth : std::vector<uint16_t> {};
+         m_pictureDepth = deep ? m_depth : std::vector<uint16_t> {};
          m_pictureBall = std::move(m_ball);
          m_pictureRound = m_player->m_renderer->m_ballAntiStretch;
          PLOGI << "Versus: distances " << (m_pictureDepth.empty() ? "none" : "from ") << m_depthNear << " by " << m_depthStep << ", ball " << (int)lround(sqrt((double)m_pictureBall.size()));
@@ -757,22 +810,91 @@ void VersusLink::EndPhoto(bool good, uint32_t ms)
       PLOGI << "Versus: photo " << m_photos << ", " << m_frameW << " x " << m_frameH << ", light " << light;
    }
    m_down.clear();
-   if (m_light < DARK && m_photos < MAX_PHOTOS && !m_played)
+   if ((m_light < DARK || (!m_deep && m_depths < MAX_DEPTHS)) && m_photos < MAX_PHOTOS && !m_played && !(m_effects.load(std::memory_order_relaxed) & SEEN))
    {
       m_shoot = Shoot::WAIT;
-      m_shootAt = ms + 3000;
+      m_shootAt = ms + AGAIN_MS;
       std::lock_guard<std::mutex> lock(m_mutex);
       m_pictureDone = m_light >= 0.f;
       m_pictureMore = m_photos;
       return;
    }
-   m_shoot = Shoot::DONE;
-   std::lock_guard<std::mutex> lock(m_mutex);
-   m_framePixels = {};
-   if (m_light < 0.f)
-      BuildPicture();
-   m_pictureDone = true;
-   m_pictureMore = 0;
+   m_shoot = Shoot::BACK;
+   m_above = false;
+   m_player->m_renderer->DisableStaticPrePass(false);
+   Look();
+}
+
+// The camera has moved. What never changes on a table is drawn once and kept, over a second of work: from above, for a
+// few photos, all of it is drawn in every frame instead.
+void VersusLink::Look()
+{
+   m_frames = 0;
+   m_player->m_renderer->InitLayout();
+   m_player->m_renderer->InvalidateStaticPrepass();
+}
+
+ViewSetup VersusLink::View(const ViewSetup &own, float aspect)
+{
+   m_inRoom = !m_above && aspect < 1.f && m_roomTop > 0.f;
+   if (m_above)
+      return FromAbove(aspect);
+   if (!m_inRoom)
+      return own;
+   const float now[3] = { aspect, m_roomTop, m_roomBottom };
+   static_assert(std::is_trivially_copyable_v<ViewSetup>);
+   if (memcmp(now, m_viewFor, sizeof(now)) != 0 || memcmp(&own, &m_ownView, sizeof(own)) != 0)
+   {
+      memcpy(m_viewFor, now, sizeof(now));
+      m_ownView = own;
+      m_roomView = InRoom(own, aspect);
+   }
+   return m_roomView;
+}
+
+// Straight down onto its middle; all of the table is in the picture.
+ViewSetup VersusLink::FromAbove(float aspect) const
+{
+   const float right = m_player->m_ptable->m_right, bottom = m_player->m_ptable->m_bottom;
+   ViewSetup v;
+   v.mMode = VLM_CAMERA;
+   v.mFOV = ABOVE_FOV;
+   v.mViewX = m_left + 0.5f * m_width - 0.5f * right;
+   v.mViewY = m_top + 0.5f * m_height - bottom;
+   v.mViewZ = BOX_Z + 0.505f * std::max(m_height, m_width / aspect) / tanf(ANGTORAD(0.5f * ABOVE_FOV));
+   v.mLookAt = -100.f * v.mViewY / bottom;
+   return v;
+}
+
+// The player's view, looking down steeper or flatter: as wide as the screen the table is then as high as its room.
+ViewSetup VersusLink::InRoom(const ViewSetup &own, float aspect) const
+{
+   const float room = m_roomBottom - m_roomTop;
+   const auto high = [&](const ViewSetup &v)
+   {
+      ModelViewProj mvp(1);
+      v.ComputeMVP(m_player->m_ptable, aspect, false, mvp);
+      float top, bottom;
+      return Reach(mvp.GetModelViewProj(0), top, bottom) ? bottom - top : 0.f;
+   };
+   const bool usual = own.mMode == VLM_LEGACY && fmodf(own.mViewportRotation, 360.f) == 0.f;
+   const float before = high(own);
+   if (usual && fabsf(before - room) < 0.02f)
+      return own;
+   ViewSetup v;
+   v.mMode = VLM_LEGACY;
+   v.mFOV = usual ? own.mFOV : 50.f; // the app's own view for phones
+   v.mLayback = usual ? own.mLayback : 40.f;
+   v.mSceneScaleZ = usual ? own.mSceneScaleZ : 1.f;
+   v.mViewX = v.mViewY = v.mViewZ = 0.f;
+   float steep = 0.f, flat = 80.f;
+   for (int i = 0; i < 14; i++)
+   {
+      v.mLookAt = 0.5f * (steep + flat);
+      (high(v) > room ? steep : flat) = v.mLookAt;
+   }
+   PLOGI << "Versus: room " << m_roomTop << " to " << m_roomBottom << ", the table was " << before << " high at " << own.mLookAt << " degrees and is " << high(v) << " at " << v.mLookAt;
+   return v;
 }
 
 // A script may let them go again, as some do while they set the table up
@@ -799,24 +921,28 @@ void VersusLink::RaiseFlippers(bool up)
       }
 }
 
-// Shares of the height, the first line on top. The table's box, up to where a ball on a low ramp is.
-float VersusLink::MoveDown(const Matrix3D &m, bool upright)
+// Where the table begins and ends, shares of the height, the first line on top
+bool VersusLink::Reach(const Matrix3D &m, float &top, float &bottom) const
 {
-   float top = FLT_MAX, bottom = -FLT_MAX;
+   top = FLT_MAX;
+   bottom = -FLT_MAX;
    for (int i = 0; i < 8; i++)
    {
-      const float x = m_left + ((i & 1) ? m_width : 0.f), y = m_top + ((i & 2) ? m_height : 0.f), z = (i & 4) ? 100.f : 0.f;
+      const float x = m_left + ((i & 1) ? m_width : 0.f), y = m_top + ((i & 2) ? m_height : 0.f), z = (i & 4) ? BOX_Z : 0.f;
       const float w = m._14 * x + m._24 * y + m._34 * z + m._44;
       if (w <= 1e-6f)
-         return 0.f;
+         return false;
       const float at = 0.5f - 0.5f * (m._12 * x + m._22 * y + m._32 * z + m._42) / w;
       top = std::min(top, at);
       bottom = std::max(bottom, at);
    }
-   const float wanted = s_roomTop.load();
-   const float down = upright && wanted > 0.f ? std::clamp(wanted - top, 0.f, std::max(0.f, s_roomBottom.load() - bottom)) : 0.f;
-   m_tableTop.store(top + down);
-   return down;
+   return true;
+}
+
+float VersusLink::MoveDown(const Matrix3D &m) const
+{
+   float top, bottom;
+   return m_inRoom && Reach(m, top, bottom) ? std::min(m_roomTop - top, m_roomBottom - bottom) : 0.f;
 }
 
 bool VersusLink::IsCapture(const char *name) { return name && strncmp(name, "__versus_", 9) == 0; }
@@ -847,7 +973,7 @@ void VersusLink::DeliverCapture(const char *name, const uint8_t *bgra, uint32_t 
    bool seen = true;
    for (int i = 0; i < 8; i++)
    {
-      const float x = (i & 1) ? link->m_width : 0.f, y = (i & 2) ? link->m_height : 0.f, z = (i & 4) ? 100.f : 0.f;
+      const float x = (i & 1) ? link->m_width : 0.f, y = (i & 2) ? link->m_height : 0.f, z = (i & 4) ? BOX_Z : 0.f;
       const auto on = [&](const float *p) { return p[0] * x + p[1] * y + p[2] * z + p[3]; };
       const float w = on(pw);
       if (w <= 1e-6f)
@@ -1047,12 +1173,6 @@ void VersusLink::SetRoom(float top, float bottom)
 {
    s_roomTop.store(top);
    s_roomBottom.store(bottom);
-}
-
-float VersusLink::TableTop()
-{
-   std::lock_guard<std::mutex> life(s_life);
-   return g_versus ? g_versus->m_tableTop.load() : -1.f;
 }
 
 void VersusLink::SetEffects(uint32_t effects)

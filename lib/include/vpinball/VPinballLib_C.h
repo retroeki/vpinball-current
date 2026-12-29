@@ -201,12 +201,11 @@ VPINBALLAPI uint8_t* VPinballCopyVersusState(int* length);
 // Null until it has been taken. length: how many numbers. What they are: see VersusLink::Picture.
 VPINBALLAPI uint32_t* VPinballCopyVersusPicture(int* length);
 VPINBALLAPI void VPinballFreeVersus(void* p);
-// Attacks at work on this table: 1 tired flippers, 2 swapped buttons, 4 magnet, 8 shaking cabinet.
+// Attacks at work on this table: 1 tired flippers, 2 swapped buttons, 4 magnet, 8 shaking cabinet. Not attacks: 16 the
+// Start button does nothing, 32 the loading screen goes, so that no more photos are taken.
 VPINBALLAPI int VPinballSetVersusEffects(uint32_t effects);
-// Before the table starts: on an upright screen the table begins at top at the earliest and does not end below bottom, shares of the height.
+// Before the table starts or later: on an upright screen the table fills the room from top to bottom, shares of the height.
 VPINBALLAPI int VPinballSetVersusRoom(float top, float bottom);
-// Where the table begins now, below 0 when that is not known.
-VPINBALLAPI float VPinballGetVersusTableTop(void);
 // The ball being played, as the script of a table without a ROM counts it. 0: none, or not known.
 VPINBALLAPI int VPinballGetVersusBall(void);
 

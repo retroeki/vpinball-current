@@ -709,8 +709,6 @@ JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballSetVersusEf
 
 JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballSetVersusRoom(JNIEnv* env, jobject obj, jfloat top, jfloat bottom) { return VPinballSetVersusRoom(top, bottom); }
 
-JNIEXPORT jfloat JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusTableTop(JNIEnv* env, jobject obj) { return VPinballGetVersusTableTop(); }
-
 JNIEXPORT jint JNICALL Java_org_vpinball_app_jni_VPinballJNI_VPinballGetVersusBall(JNIEnv* env, jobject obj) { return VPinballGetVersusBall(); }
 
 // Tournament games: [ballMoved (0/1), blockedCount, locked (0/1), startPresses, creditPresses].

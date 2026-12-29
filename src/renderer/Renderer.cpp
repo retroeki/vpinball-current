@@ -1006,7 +1006,6 @@ void Renderer::DrawBackground()
 void Renderer::InitLayout(const float xpixoff, const float ypixoff)
 {
    TRACE_FUNCTION();
-   const ViewSetup& viewSetup = m_table->GetViewSetup();
    #if defined(ENABLE_OPENGL) || defined(ENABLE_BGFX)
    const bool stereo = m_stereo3Denabled && (m_stereo3D != STEREO_OFF) && (m_stereo3D != STEREO_VR);
    #elif defined(ENABLE_DX9)
@@ -1014,13 +1013,15 @@ void Renderer::InitLayout(const float xpixoff, const float ypixoff)
    #endif
    const int bbWidth = m_stereo3D == STEREO_SBS ? (GetBackBufferTexture()->GetWidth() * 2) : GetBackBufferTexture()->GetWidth();
    const int bbHeight = (m_stereo3D == STEREO_TB || m_stereo3D == STEREO_INT || m_stereo3D == STEREO_FLIPPED_INT) ? (GetBackBufferTexture()->GetHeight() * 2) : GetBackBufferTexture()->GetHeight();
-   viewSetup.ComputeMVP(m_table, (float)((double)bbWidth / (double)bbHeight), stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight);
+   const float aspect = (float)((double)bbWidth / (double)bbHeight);
+   const ViewSetup viewSetup = g_versus ? g_versus->View(m_table->GetViewSetup(), aspect) : m_table->GetViewSetup();
+   viewSetup.ComputeMVP(m_table, aspect, stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight);
    if (g_versus)
    {
       // Room at the top for the opponent's table; the projection goes from -1 to 1
-      const float down = g_versus->MoveDown(m_mvp->GetModelViewProj(0), bbHeight > bbWidth);
-      if (down > 0.f)
-         viewSetup.ComputeMVP(m_table, (float)((double)bbWidth / (double)bbHeight), stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight - 2.f * down);
+      const float down = g_versus->MoveDown(m_mvp->GetModelViewProj(0));
+      if (down != 0.f)
+         viewSetup.ComputeMVP(m_table, aspect, stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight - 2.f * down);
    }
    SetupShaders();
 }
