@@ -2195,6 +2195,16 @@ void Player::MultithreadedGameLoop()
          m_lastPrepareStartUs = usec();
 #endif
          FinishFrame();
+         if (m_resizedPixelWidth > 0 && m_resizedPixelHeight > 0)
+         {
+            // A pixel or two is a rounding of the size in window units, not a new size
+            if (abs(m_resizedPixelWidth - m_playfieldWnd->GetPixelWidth()) > 2 || abs(m_resizedPixelHeight - m_playfieldWnd->GetPixelHeight()) > 2)
+            {
+               m_playfieldWnd->OnResized(m_resizedWidth, m_resizedHeight, m_resizedPixelWidth, m_resizedPixelHeight);
+               m_renderer->OnWindowResized();
+            }
+            m_resizedPixelWidth = m_resizedPixelHeight = 0;
+         }
          m_lastFrameSyncOnFPS = (m_videoSyncMode != VideoSyncMode::VSM_NONE) && ((m_logicProfiler.GetSlidingAvg(FrameProfiler::PROFILE_FRAME) - 100) * m_playfieldWnd->GetRefreshRate() < 1000000);
          PrepareFrame();
          m_renderer->m_renderDevice->m_framePending = true;
@@ -2391,6 +2401,16 @@ void Player::FramePacingGameLoop()
 }
 
 extern void PrecompSplineTonemap(const float displayMaxLum, float out[6]);
+
+#ifdef ENABLE_BGFX
+void Player::OnWindowResized(const int w, const int h, const int pixelW, const int pixelH)
+{
+   m_resizedWidth = w;
+   m_resizedHeight = h;
+   m_resizedPixelWidth = pixelW;
+   m_resizedPixelHeight = pixelH;
+}
+#endif
 
 void Player::PrepareFrame()
 {

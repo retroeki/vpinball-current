@@ -393,6 +393,11 @@ VPINBALLAPI VPINBALL_STATUS VPinballCycleViewMode()
    return VPinballLib::VPinballLib::Instance().CycleViewMode();
 }
 
+VPINBALLAPI VPINBALL_STATUS VPinballPlayerResized(int width, int height, int pixelWidth, int pixelHeight)
+{
+   return VPinballLib::VPinballLib::Instance().PlayerResized(width, height, pixelWidth, pixelHeight);
+}
+
 VPINBALLAPI VPINBALL_STATUS VPinballToggleScoreView(bool enable, int x, int y, int width, int height)
 {
    return VPinballLib::VPinballLib::Instance().ToggleScoreView(enable, x, y, width, height);

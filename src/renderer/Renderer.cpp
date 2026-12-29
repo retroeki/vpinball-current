@@ -155,6 +155,7 @@ Renderer::Renderer(PinTable* const table, VPX::Window* wnd, VideoSyncMode& syncM
    if (AAfactor <= 0.0f || AAfactor > 2.0f)
       AAfactor = 0.75f;
 #endif
+   m_aaFactor = AAfactor;
    const int renderWidthAA = (int)((float)m_renderWidth * AAfactor);
    const int renderHeightAA = (int)((float)m_renderHeight * AAfactor);
 
@@ -405,6 +406,60 @@ Renderer::~Renderer()
    m_aoDitherSampler = nullptr;
    delete m_renderDevice;
 }
+
+#ifdef ENABLE_BGFX
+// The system resized the playfield window while the table plays (a phone that folds open or is turned while open).
+// The render loop resizes the output backbuffer by itself; this remakes the render targets that have the window's size,
+// and what was computed from it. To be called between 2 frames, by the thread that prepares them.
+void Renderer::OnWindowResized()
+{
+   const VPX::Window* const wnd = m_renderDevice->m_outputWnd[0];
+   const int width = wnd->GetPixelWidth();
+   const int height = wnd->GetPixelHeight();
+   if (m_stereo3D != STEREO_OFF || m_pOffscreenMSAABackBufferTexture != nullptr || width <= 0 || height <= 0)
+      return;
+   PLOGI << "Playfield window resized from " << m_renderWidth << 'x' << m_renderHeight << " to " << width << 'x' << height;
+
+   // As for the static prepass, delete the previous render targets once the frame that may still use them has been executed
+   const vector<RenderTarget*> previous { m_pOffscreenBackBufferTexture1, m_pOffscreenBackBufferTexture2, m_pBloomBufferTexture, m_pBloomTmpBufferTexture,
+      m_pPostProcessRenderTarget1, m_pPostProcessRenderTarget2, m_pReflectionBufferTexture, m_pMotionBlurBufferTexture, m_pAORenderTarget1, m_pAORenderTarget2 };
+   m_renderDevice->AddEndOfFrameCmd([previous]() { for (RenderTarget* rt : previous) delete rt; });
+   m_pPostProcessRenderTarget1 = m_pPostProcessRenderTarget2 = nullptr;
+   m_pReflectionBufferTexture = m_pMotionBlurBufferTexture = nullptr;
+   m_pAORenderTarget1 = m_pAORenderTarget2 = nullptr;
+
+   m_renderWidth = width;
+   m_renderHeight = height;
+   const SurfaceType rtType = m_pOffscreenBackBufferTexture1->m_type;
+   const colorFormat renderFormat = m_pOffscreenBackBufferTexture1->GetColorFormat();
+   m_pOffscreenBackBufferTexture1 = new RenderTarget(m_renderDevice, rtType, "BackBuffer1"s, (int)((float)width * m_aaFactor), (int)((float)height * m_aaFactor), renderFormat, true, 1,
+      "Fatal Error: unable to create offscreen back buffer");
+   m_pOffscreenBackBufferTexture2 = m_pOffscreenBackBufferTexture1->Duplicate("BackBuffer2"s, true);
+   m_pBloomBufferTexture = new RenderTarget(m_renderDevice, rtType, "BloomBuffer1"s, width / 4, height / 4, renderFormat, false, 1, "Fatal Error: unable to create bloom buffer!", nullptr, true);
+   m_pBloomTmpBufferTexture = m_pBloomBufferTexture->Duplicate("BloomBuffer2"s);
+   if (RenderTarget* const output = wnd->GetBackBuffer())
+      output->SetSize(width, height);
+
+   const float widthAA = (float)GetBackBufferTexture()->GetWidth(), heightAA = (float)GetBackBufferTexture()->GetHeight();
+   m_renderDevice->m_basicShader->SetVector(SHADER_w_h_height, 1.f / widthAA, 1.f / heightAA, 0.f, 0.f);
+   const vec4 ball = m_renderDevice->m_ballShader->GetVector(SHADER_w_h_disableLighting);
+   m_renderDevice->m_ballShader->SetVector(SHADER_w_h_disableLighting, 1.5f / widthAA, 1.5f / heightAA, ball.z, ball.w);
+
+   for (RenderProbe* const probe : m_table->m_vrenderprobe)
+   {
+      probe->RenderRelease();
+      probe->RenderSetup(this);
+   }
+   // Decals of the backdrop are built at the size of the render
+   for (IEditable* const editable : m_table->m_vedit)
+      if (editable->GetItemType() == eItemDecal && static_cast<Decal*>(editable)->m_backglass)
+         ReinitRenderable(static_cast<Decal*>(editable));
+
+   InitLayout();
+   MarkShaderDirty();
+   InvalidateStaticPrepass();
+}
+#endif
 
 Renderer::SceneLighting::SceneLighting(PinTable* const table)
    : m_table(table)

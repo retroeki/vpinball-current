@@ -104,6 +104,9 @@ public:
    void SetPlayState(const bool isPlaying, const uint32_t delayBeforePauseMs = 0); // Allow to play/pause during UI interaction or to perform timed simulation steps (still needs the player window to be focused).
    bool IsPlaying(const bool applyWndFocus = true) const { return m_playing && (applyWndFocus ? m_playfieldWnd->IsFocused() : true) && !IsEditorMode(); }
    void OnFocusChanged(); // On focus lost, pause player and show mouse cursor
+   #ifdef ENABLE_BGFX
+   void OnWindowResized(const int w, const int h, const int pixelW, const int pixelH); // The system resized the playfield window: applied before the next frame. Call from the game loop's thread
+   #endif
 
    uint32_t m_pauseTimeTarget = 0;
    bool m_step = false; // If set to true, the physics engine will do a single physic step and stop simulation (turning this flag to false)
@@ -246,6 +249,9 @@ public:
 
 private:
    void PrepareFrame();
+   #ifdef ENABLE_BGFX
+   int m_resizedWidth = 0, m_resizedHeight = 0, m_resizedPixelWidth = 0, m_resizedPixelHeight = 0; // Pending window size, 0 if none
+   #endif
    void SubmitFrame();
    void FinishFrame();
 

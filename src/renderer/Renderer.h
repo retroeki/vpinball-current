@@ -24,6 +24,9 @@ public:
    colorFormat GetRenderFormat() const { return m_pOffscreenBackBufferTexture1->GetColorFormat(); }
 
    void InitLayout(const float xpixoff = 0.f, const float ypixoff = 0.f);
+   #ifdef ENABLE_BGFX
+   void OnWindowResized(); // Remake what is rendered at the size of the playfield window
+   #endif
    void ShowDepth(RenderTarget* outputRT); // instead of the picture, for a versus match to read back
    ModelViewProj& GetMVP() { return *m_mvp; }
    const ModelViewProj& GetMVP() const { return *m_mvp; }
@@ -280,6 +283,7 @@ private:
    bool m_shaderDirty = true;
    void SetupShaders();
 
+   float m_aaFactor = 1.f; // Supersampling applied to the render size
    int m_renderWidth, m_renderHeight; // Render size without supersampling (AAFactor) applied (depends on output VR/Display and stereo mode)
 
    RenderTarget* m_pOffscreenMSAABackBufferTexture = nullptr;

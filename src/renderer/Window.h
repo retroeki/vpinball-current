@@ -68,6 +68,7 @@ public:
 
    void SetPos(const int x, const int y);
    void SetSize(const int w, const int h); // This only changes the window size, without adjusting its backbuffer
+   void OnResized(const int w, const int h, const int pixelW, const int pixelH) { m_width = w; m_height = h; m_pixelWidth = pixelW; m_pixelHeight = pixelH; } // The system resized the window (see Player::OnWindowResized)
    void Show(const bool show = true);
    bool IsVisible() const;
    void RaiseAndFocus();

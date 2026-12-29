@@ -1816,6 +1816,21 @@ VPINBALL_STATUS VPinballLib::CycleViewMode()
    }, nullptr, true) ? VPINBALL_STATUS_SUCCESS : VPINBALL_STATUS_FAILURE;
 }
 
+VPINBALL_STATUS VPinballLib::PlayerResized(int width, int height, int pixelWidth, int pixelHeight)
+{
+   if (!g_pplayer || width <= 0 || height <= 0 || pixelWidth <= 0 || pixelHeight <= 0)
+      return VPINBALL_STATUS_FAILURE;
+
+   int size[] = { width, height, pixelWidth, pixelHeight };
+
+   // The game loop runs on the main thread
+   return SDL_RunOnMainThread([](void* userdata) {
+      const int* const s = static_cast<int*>(userdata);
+      if (g_pplayer)
+         g_pplayer->OnWindowResized(s[0], s[1], s[2], s[3]);
+   }, size, true) ? VPINBALL_STATUS_SUCCESS : VPINBALL_STATUS_FAILURE;
+}
+
 VPINBALL_STATUS VPinballLib::ToggleScoreView(bool enable, int x, int y, int width, int height)
 {
    // Must have an active player with a table

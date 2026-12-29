@@ -269,6 +269,10 @@ VPINBALLAPI VPINBALL_VIEW_MODE VPinballGetViewMode();
 VPINBALLAPI VPINBALL_STATUS VPinballSetViewMode(VPINBALL_VIEW_MODE mode);
 VPINBALLAPI VPINBALL_STATUS VPinballCycleViewMode();
 VPINBALLAPI VPINBALL_STATUS VPinballToggleScoreView(bool enable, int x, int y, int width, int height);
+
+// The system resized the player's window while a table plays (a phone that folds open, for example): the size in
+// window units and in pixels. The picture takes it with the next frame; nothing happens if it has it already.
+VPINBALLAPI VPINBALL_STATUS VPinballPlayerResized(int width, int height, int pixelWidth, int pixelHeight);
 // The source size of what drew into the ScoreView on the last frame, 0x0 when nothing did
 // (the engine then leaves the panel out, so an empty panel shows nothing).
 VPINBALLAPI VPINBALL_STATUS VPinballGetScoreViewSourceSize(int* width, int* height);

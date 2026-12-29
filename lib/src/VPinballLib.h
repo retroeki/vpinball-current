@@ -167,6 +167,7 @@ public:
    VPINBALL_VIEW_MODE GetViewMode();
    VPINBALL_STATUS SetViewMode(VPINBALL_VIEW_MODE mode);
    VPINBALL_STATUS CycleViewMode();
+   VPINBALL_STATUS PlayerResized(int width, int height, int pixelWidth, int pixelHeight);
    VPINBALL_STATUS ToggleScoreView(bool enable, int x, int y, int width, int height);
    VPINBALL_STATUS GetScoreViewSourceSize(int& width, int& height);
    VPINBALL_STATUS GetScoreViewScoreSize(int& width, int& height);

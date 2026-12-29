@@ -1,0 +1,15 @@
+bgfx fix for Metal: the main frame buffer kept the size it was made with when bgfx::reset gave it another, and
+screenshots are taken at that size. After an iPhone had been folded open, a screenshot showed a part of the picture.
+Applied by platforms/ios-*/external.sh.
+
+--- a/src/renderer_mtl.mm
++++ b/src/renderer_mtl.mm
+@@ -3886,6 +3886,8 @@
+ 	void FrameBufferMtl::resizeSwapChain(uint32_t _width, uint32_t _height, TextureFormat::Enum _format, TextureFormat::Enum _depthFormat)
+ 	{
+ 		m_pixelFormatHash = m_swapChain->resize(_width, _height, _format, _depthFormat);
++		m_width  = _width;
++		m_height = _height;
+ 	}
+ 
+ 	void CommandQueueMtl::init(Device _device)
