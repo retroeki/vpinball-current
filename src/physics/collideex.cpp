@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "core/versus/VersusLink.h"
 
 // Ported at: VisualPinball.Unity/VisualPinball.Unity/VPT/Bumper/BumperCollider.cs
 
@@ -26,6 +27,8 @@ void BumperHitCircle::Collide(const CollisionEvent& coll)
 
       m_bumperanim_hitEvent = true;
       m_bumperanim_hitBallPosition = coll.m_ball->m_d.m_pos;
+      if (g_versus)
+         g_versus->OnHit(m_editable, coll.m_ball);
       pBumper->FireGroupEvent(DISPID_HitEvents_Hit);
    }
 }
@@ -438,12 +441,20 @@ void SpinnerMoverObject::UpdateDisplacements(const float dtime)
       if (m_anglespeed > 0.f)
       {
          if (m_angle > target)
+         {
+            if (g_versus)
+               g_versus->OnHit(m_pspinner, nullptr);
             m_pspinner->FireGroupEvent(DISPID_SpinnerEvents_Spin);
+         }
       }
       else
       {
          if (m_angle < target)
+         {
+            if (g_versus)
+               g_versus->OnHit(m_pspinner, nullptr);
             m_pspinner->FireGroupEvent(DISPID_SpinnerEvents_Spin);
+         }
       }
 
       while (m_angle > (float)(2.0*M_PI))
@@ -714,6 +725,8 @@ void Hit3DPoly::Collide(const CollisionEvent& coll)
          if (i < 0)
          {
             pball->m_d.m_vpVolObjs->push_back(m_obj);
+            if (g_versus)
+               g_versus->OnHit(m_editable, pball);
             ((Trigger*)m_obj)->FireGroupEvent(DISPID_HitEvents_Hit);
          }
          else
@@ -1173,6 +1186,8 @@ void TriggerLineSeg::Collide(const CollisionEvent& coll)
       if (i < 0)
       {
          pball->m_d.m_vpVolObjs->push_back(m_obj);
+         if (g_versus)
+            g_versus->OnHit(m_editable, pball);
          ((Trigger*)m_obj)->TriggerAnimationHit();
          ((Trigger*)m_obj)->FireGroupEvent(DISPID_HitEvents_Hit);
       }
@@ -1212,6 +1227,8 @@ void TriggerHitCircle::Collide(const CollisionEvent& coll)
       if (i < 0)
       {
          pball->m_d.m_vpVolObjs->push_back(m_obj);
+         if (g_versus)
+            g_versus->OnHit(m_editable, pball);
          ((Trigger*)m_obj)->TriggerAnimationHit();
          ((Trigger*)m_obj)->FireGroupEvent(DISPID_HitEvents_Hit);
       }

@@ -14,6 +14,7 @@
 #include "renderer/RenderDevice.h"
 #include "renderer/VRDevice.h"
 #include "core/VPXPluginAPIImpl.h"
+#include "core/versus/VersusLink.h"
 
 #ifdef __LIBVPINBALL__
 #include "lib/src/VPinballLib.h"
@@ -1005,7 +1006,6 @@ void Renderer::DrawBackground()
 void Renderer::InitLayout(const float xpixoff, const float ypixoff)
 {
    TRACE_FUNCTION();
-   const ViewSetup& viewSetup = m_table->GetViewSetup();
    #if defined(ENABLE_OPENGL) || defined(ENABLE_BGFX)
    const bool stereo = m_stereo3Denabled && (m_stereo3D != STEREO_OFF) && (m_stereo3D != STEREO_VR);
    #elif defined(ENABLE_DX9)
@@ -1013,8 +1013,32 @@ void Renderer::InitLayout(const float xpixoff, const float ypixoff)
    #endif
    const int bbWidth = m_stereo3D == STEREO_SBS ? (GetBackBufferTexture()->GetWidth() * 2) : GetBackBufferTexture()->GetWidth();
    const int bbHeight = (m_stereo3D == STEREO_TB || m_stereo3D == STEREO_INT || m_stereo3D == STEREO_FLIPPED_INT) ? (GetBackBufferTexture()->GetHeight() * 2) : GetBackBufferTexture()->GetHeight();
-   viewSetup.ComputeMVP(m_table, (float)((double)bbWidth / (double)bbHeight), stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight);
+   const float aspect = (float)((double)bbWidth / (double)bbHeight);
+   const ViewSetup viewSetup = g_versus ? g_versus->View(m_table->GetViewSetup(), aspect) : m_table->GetViewSetup();
+   viewSetup.ComputeMVP(m_table, aspect, stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight);
+   if (g_versus)
+   {
+      // Room at the top for the opponent's table; the projection goes from -1 to 1
+      const float down = g_versus->MoveDown(m_mvp->GetModelViewProj(0));
+      if (down != 0.f)
+         viewSetup.ComputeMVP(m_table, aspect, stereo, *m_mvp, vec3(m_cam.x, m_cam.y, m_cam.z), m_inc, xpixoff / (float)bbWidth, ypixoff / (float)bbHeight - 2.f * down);
+   }
    SetupShaders();
+}
+
+void Renderer::ShowDepth(RenderTarget* outputRT)
+{
+   m_renderDevice->ResetRenderState();
+   m_renderDevice->SetRenderState(RenderState::ALPHABLENDENABLE, RenderState::RS_FALSE);
+   m_renderDevice->SetRenderState(RenderState::CULLMODE, RenderState::CULL_NONE);
+   m_renderDevice->SetRenderState(RenderState::ZWRITEENABLE, RenderState::RS_FALSE);
+   m_renderDevice->SetRenderState(RenderState::ZENABLE, RenderState::RS_FALSE);
+   m_renderDevice->SetRenderTarget("Versus Depth"s, outputRT, true, true);
+   m_renderDevice->AddRenderTargetDependency(GetBackBufferTexture(), true);
+   m_renderDevice->m_FBShader->SetTexture(SHADER_tex_depth, GetBackBufferTexture()->GetDepthSampler(), SF_NONE, SA_CLAMP, SA_CLAMP);
+   m_renderDevice->m_FBShader->SetTechnique(SHADER_TECHNIQUE_fb_depth);
+   m_renderDevice->DrawFullscreenTexturedQuad(m_renderDevice->m_FBShader);
+   m_renderDevice->m_FBShader->SetTextureNull(SHADER_tex_depth);
 }
 
 Vertex3Ds Renderer::Unproject(const int width, const int height, const Vertex3Ds& point) const
@@ -2956,6 +2980,8 @@ void Renderer::RenderFrame()
       #endif
    }
    m_playfieldView = m_mvp->GetView();
+   if (g_versus)
+      g_versus->OnCamera(m_mvp->GetModelViewProj(0));
 
    // Start from the prerendered parts/background or a clear background for VR & editor
    if (m_stereo3D == STEREO_VR || g_pplayer->GetInfoMode() == IF_DYNAMIC_ONLY || g_pplayer->m_liveUI->IsEditorViewMode())
@@ -3089,6 +3115,9 @@ void Renderer::RenderFrame()
       g_pplayer->m_liveUI->RenderUI();
    }
 
+   if (g_versus && g_versus->TakingDepth())
+      ShowDepth(m_renderDevice->GetOutputBackBuffer());
+
    // The last rendered render target must be the output back buffer
    assert(renderedRT == m_renderDevice->GetOutputBackBuffer());
 
@@ -3215,6 +3244,9 @@ void Renderer::DrawSegmentDisplay(VPXRenderContext2D* ctx, VPXSegDisplayRenderSt
 
 RenderTarget* Renderer::SetupAncillaryRenderTarget(VPXWindowId window, VPX::RenderOutput& output, RenderTarget* embedRT, int& outputX, int& outputY, int& outputW, int& outputH, bool& isOutputLinear)
 {
+   if (window == VPXWindowId::VPXWINDOW_ScoreView && g_versus && g_versus->Photographing())
+      return nullptr;
+
    assert(VPXWindowId::VPXWINDOW_Backglass <= window && window <= VPXWindowId::VPXWINDOW_Topper);
    static std::array<string, 3> renderPassNames = { "Backglass Render"s, "ScoreView Render"s, "Topper Render"s };
    static std::array<string, 3> hdrRTNames = { "BackglassBackBuffer"s, "ScoreViewBackBuffer"s, "TopperBackBuffer"s };
@@ -3255,7 +3287,8 @@ RenderTarget* Renderer::SetupAncillaryRenderTarget(VPXWindowId window, VPX::Rend
       // pre-computed x lands off-centre whenever its assumed width != the real RT
       // width. Re-derive x here from the saved position using outputRT->GetWidth();
       // the box size (outputW) is left unchanged.
-      if (window == VPXWindowId::VPXWINDOW_ScoreView && g_pplayer && g_pplayer->m_ptable)
+      // In a versus match the app's x stands: it keeps the box clear of the opponent's table.
+      if (window == VPXWindowId::VPXWINDOW_ScoreView && g_pplayer && g_pplayer->m_ptable && !g_versus)
       {
          int svPos = 1; // 0=left, 1=center, 2=right (default center)
          if (const auto pid = Settings::GetRegistry().GetPropertyId("Android", "ScoreViewPosition"); pid.has_value())

@@ -8,6 +8,7 @@ static std::mutex mtx;
 #endif
 
 #include "imgui/imgui.h"
+#include "core/versus/VersusLink.h"
 
 float c_hardScatter = 0.0f;
 
@@ -29,6 +30,8 @@ void HitObject::FireHitEvent(HitBall* const pball)
       }
       pball->m_lastEventSqrDist = 0.f;
       pball->m_lastEventPos = pball->m_d.m_pos; // remember last collision position
+      if (g_versus)
+         g_versus->OnHit(m_editable, pball);
       m_obj->FireGroupEvent(DISPID_HitEvents_Hit);
    }
 }

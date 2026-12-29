@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "core/versus/VersusLink.h"
 
 #include <iomanip>
 
@@ -680,6 +681,9 @@ void PhysicsEngine::UpdatePhysics()
       }
 
       g_pplayer->m_playCheck.OnPhysicsCycle();
+
+      if (g_versus)
+         g_versus->OnPhysicsCycle();
 
       //PLOGD << "PT: " << physics_diff_time << ' ' << physics_to_graphic_diff_time << ' ' << (uint32_t)(m_curPhysicsFrameTime/1000) << ' ' << (uint32_t)(initial_time_usec/1000) << ' ' << cur_time_msec;
 

@@ -75,3 +75,13 @@ set_target_properties(pup_screentype PROPERTIES CXX_STANDARD 20)
 target_include_directories(pup_screentype PRIVATE ${VPX_ROOT}/plugins/pup)
 
 target_link_libraries(vbs_check PRIVATE pup_screentype m)
+
+# ScriptBall (src/core/versus/ScriptBall.h) on the same engine
+get_target_property(WINE_SOURCES vbs_check SOURCES)
+list(FILTER WINE_SOURCES EXCLUDE REGEX "^(vbs_check|table_host)\\.c$")
+add_executable(script_ball_test EXCLUDE_FROM_ALL script_ball_test.cpp ${WINE_SOURCES})
+set_target_properties(script_ball_test PROPERTIES C_STANDARD 99 CXX_STANDARD 20)
+target_include_directories(script_ball_test PRIVATE $<TARGET_PROPERTY:vbs_check,INCLUDE_DIRECTORIES> ${VPX_ROOT}/src)
+target_compile_definitions(script_ball_test PRIVATE $<TARGET_PROPERTY:vbs_check,COMPILE_DEFINITIONS>)
+target_compile_options(script_ball_test PRIVATE -Wno-format -w)
+target_link_libraries(script_ball_test PRIVATE pup_screentype m)
