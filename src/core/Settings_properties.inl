@@ -162,6 +162,7 @@ PropEnum(Player, PFReflection, "Reflection Quality"s,
 PropInt(Player, MaxTexDimension, "Maximum texture dimension"s, "Images sized above this limit will be automatically scaled down on load"s, 512, 16384, g_isMobile ? 1536 : 16384);
 PropInt(Player, PlayfieldMaxTexDimension, "Playfield maximum texture dimension"s, "Higher cap applied to playfield-class images: the table's playfield image, images drawn by full-table objects on the playfield plane (VLM bake atlases, GI-on and insert-text layers), and images named 'playfield' or 'plastic'. 0 = use the global Maximum texture dimension."s, 0, 16384, 0);
 PropInt(Player, PlayfieldTexBudgetMB, "Playfield texture memory budget (MB)"s, "Extra GPU memory the playfield cap may spend over the global cap, granted to the table's playfield image first, then to full-table layers by coverage. 0 = no limit."s, 0, 16384, 0);
+PropInt(Player, TexFitStep, "Smaller images from the start"s, "Where a table's images do not fit in the device's memory, they are made smaller in steps. An app sets the first step here (0 = none) for a table that was ended while it loaded."s, 0, 5, 0);
 PropInt(Player, AlphaRampAccuracy, "Detail Level"s, "Level of detail for balls and ramps"s, 1, 10, 10);
 PropEnum(Player, BGSet, "View Mode"s, "Select between desktop, cabinet or 'full single screen' viewing mode configurations (if a table has set them up correctly)"s, int, 0, "Desktop / Full Single Screen"s, "Cabinet"s, "Full Single Screen"s);
 

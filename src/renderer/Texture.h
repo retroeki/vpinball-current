@@ -169,7 +169,7 @@ public:
    const string& GetFilePath() const { return m_ppb->m_path; }
    bool SaveFile(const string &filename) const { return m_ppb->WriteToFile(filename); }
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS)
    // Release compressed source data (PNG/JPEG/WebP) to free memory after textures are uploaded to GPU
    size_t ReleaseSourceData()
    {

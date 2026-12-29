@@ -172,6 +172,7 @@ public:
    RenderState& GetActiveRenderState() { return m_current_renderstate; }
 
    void UploadTexture(ITexManCacheable* texture, const bool linearRGB);
+   bool m_mipmapsOnUpload = false; // UploadTexture also makes the mipmaps, instead of the first drawn frame: takes less memory
    void SetSamplerState(int unit, SamplerFilter filter, SamplerAddressMode clamp_u, SamplerAddressMode clamp_v);
    std::shared_ptr<Sampler> m_nullTexture = nullptr;
    TextureManager m_texMan;

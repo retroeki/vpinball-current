@@ -205,6 +205,19 @@ namespace
 #endif
    }
 
+   // What this app may still allocate, in bytes; 0 when it can not be told (desktop, iPhone simulator). iOS tells it for the
+   // app itself and ends the app beyond it. Android tells it for the whole device.
+   size_t AvailableMemory()
+   {
+#if defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS
+      return os_proc_available_memory();
+#elif defined(__ANDROID__)
+      return getAvailableMemoryMB() << 20;
+#else
+      return 0;
+#endif
+   }
+
    struct PfCandidate
    {
       Texture* tex;
@@ -445,6 +458,97 @@ static ankerl::unordered_dense::set<string> SelectPlayfieldClassImages(PinTable*
    PLOGI << "Playfield texture cap: " << selected.size() << " of " << ranked.size() << " candidate(s) raised to " << playfieldMaxTexDim << ", +" << (spentBytes >> 20) << " MB"
          << (budgetMB > 0 ? " of the " + std::to_string(budgetMB) + " MB budget" : ""s);
    return selected;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Fitting a table's images in the memory that is left
+//
+// Decoded images wait in memory until something draws them, and are then handed to the GPU all in the first frame. Each is
+// there about 2.5 times by then: decoded, uploaded, and with its mipmaps. A table with many large images was ended by iOS at
+// that moment, and at every start again, as the list of used images (CacheMode) is only saved when a table closes.
+//
+// So when that would not fit, each image goes to the GPU as soon as it is decoded, which costs loading time but no detail.
+// Should even that be too much, images are made smaller, those of the playfield last and least. A size set for the table
+// itself is never changed.
+// ---------------------------------------------------------------------------------------------------------------------
+namespace
+{
+   struct TextureFit
+   {
+      unsigned int maxTexDim;
+      unsigned int playfieldMaxTexDim;
+      bool uploadOnLoad; // hand each image to the GPU as soon as it is decoded
+   };
+
+   // What comes on top of the images: meshes, render targets, script, game. Measured on an iPhone 16e (Dec 2026) with images
+   // uploaded one by one: up to 950 MB before the first frame, and up to 1240 MB in the first frames. By then the original
+   // image files are freed, which were still there when the images were measured.
+   constexpr size_t kTexFitReserveLazy = (size_t)700 << 20;
+   constexpr size_t kTexFitReserveLoading = (size_t)1100 << 20;
+   constexpr size_t kTexFitReservePlaying = (size_t)1400 << 20;
+}
+
+static TextureFit FitTexturesToMemory(const PinTable* const table, const unsigned int maxTexDim, const unsigned int playfieldMaxTexDim, ankerl::unordered_dense::set<string>& playfieldClassImages)
+{
+   TextureFit fit { maxTexDim, playfieldMaxTexDim, false };
+   const size_t available = AvailableMemory();
+   const int firstStep = table->m_settings.GetPlayer_TexFitStep();
+   if (available == 0 && firstStep == 0)
+      return fit;
+
+   // Without a higher cap for the playfield, its image still is the last to be made smaller
+   if (playfieldMaxTexDim <= maxTexDim)
+   {
+      fit.playfieldMaxTexDim = maxTexDim;
+      playfieldClassImages.clear();
+      if (!table->m_image.empty())
+         playfieldClassImages.insert(PfLowerCase(table->m_image));
+   }
+
+   auto size = [&](const unsigned int dim, const unsigned int playfieldDim)
+   {
+      size_t total = 0;
+      for (const Texture* const tex : table->m_vimage)
+         total += PfFittedBytes(tex, playfieldClassImages.contains(PfLowerCase(tex->m_name)) ? playfieldDim : dim, tex->IsHDR());
+      return total;
+   };
+
+   size_t files = 0;
+   for (const Texture* const tex : table->m_vimage)
+      files += tex->GetFileSize();
+   const size_t reserve = max(kTexFitReserveLoading, kTexFitReservePlaying - min(files, kTexFitReservePlaying));
+
+   const size_t whole = size(maxTexDim, fit.playfieldMaxTexDim);
+   PLOGI << "Images: " << table->m_vimage.size() << ", ~" << (whole >> 20) << " MB at " << maxTexDim << " (playfield " << fit.playfieldMaxTexDim << "); " << (available >> 20) << " MB of memory left";
+   if (firstStep == 0 && whole / 2 * 5 + kTexFitReserveLazy <= available)
+      return fit;
+   fit.uploadOnLoad = true;
+
+   if (maxTexDim != (unsigned int)g_pvp->m_settings.GetPlayer_MaxTexDimension())
+   {
+      PLOGI << "Images: uploaded one by one; their size is set for this table";
+      return fit;
+   }
+   struct Step
+   {
+      unsigned int dim;
+      unsigned int playfieldDim;
+   };
+   static constexpr Step steps[] = { { 0, 0 }, { 1280, 0 }, { 1024, 0 }, { 1024, 2048 }, { 768, 1536 }, { 512, 1024 } }; // 0: as it is set
+   constexpr int nSteps = (int)std::size(steps);
+   auto smaller = [](const unsigned int a, const unsigned int b) { return a == 0 ? b : b == 0 ? a : min(a, b); }; // 0: no limit
+   for (int i = clamp(firstStep, 0, nSteps - 1); i < nSteps; i++)
+   {
+      fit.maxTexDim = smaller(steps[i].dim, maxTexDim);
+      fit.playfieldMaxTexDim = smaller(steps[i].playfieldDim, fit.playfieldMaxTexDim);
+      const size_t total = size(fit.maxTexDim, fit.playfieldMaxTexDim);
+      if (available == 0 || total + reserve <= available || i == nSteps - 1)
+      {
+         PLOGI << "Images: uploaded one by one, ~" << (total >> 20) << " MB at " << fit.maxTexDim << " (playfield " << fit.playfieldMaxTexDim << ")" << (firstStep > 0 ? ", first step " + std::to_string(firstStep) : ""s);
+         break;
+      }
+   }
+   return fit;
 }
 
 Player::Player(PinTable *const table, const int playMode)
@@ -868,13 +972,26 @@ Player::Player(PinTable *const table, const int playMode)
       int nLoadInProgress = 0;
       size_t estimatedInProgressMem = 0; // Track estimated memory of all in-progress loads
       vector<Texture *> failedPreloads;
-      const unsigned int maxTexDim = static_cast<unsigned int>(m_ptable->m_settings.GetPlayer_MaxTexDimension());
-      const unsigned int playfieldMaxTexDim = static_cast<unsigned int>(m_ptable->m_settings.GetPlayer_PlayfieldMaxTexDimension());
+      unsigned int maxTexDim = static_cast<unsigned int>(m_ptable->m_settings.GetPlayer_MaxTexDimension());
+      unsigned int playfieldMaxTexDim = static_cast<unsigned int>(m_ptable->m_settings.GetPlayer_PlayfieldMaxTexDimension());
       // Images that carry the on-table artwork (the table's playfield image, the full-table layers drawn over it,
       // VLM bake atlases, legacy 'playfield'/'plastic' names) may use the higher playfield cap, within the memory
       // budget. Selected once here by geometry, see SelectPlayfieldClassImages.
-      const ankerl::unordered_dense::set<string> playfieldClassImages = SelectPlayfieldClassImages(m_ptable, maxTexDim, playfieldMaxTexDim);
-      auto loadImage = [maxTexDim, playfieldMaxTexDim, &playfieldClassImages, &mutex, &nLoadInProgress, &estimatedInProgressMem, preloadCache, this, &failedPreloads](Texture *image, bool resizeOnLowMem)
+      ankerl::unordered_dense::set<string> playfieldClassImages = SelectPlayfieldClassImages(m_ptable, maxTexDim, playfieldMaxTexDim);
+      const TextureFit fit = FitTexturesToMemory(m_ptable, maxTexDim, playfieldMaxTexDim, playfieldClassImages);
+      maxTexDim = fit.maxTexDim;
+      playfieldMaxTexDim = fit.playfieldMaxTexDim;
+      // The images that are used as they are, without sRGB conversion: an upload of the other kind would be of no use
+      ankerl::unordered_dense::set<string> linearImages;
+      if (fit.uploadOnLoad)
+      {
+         linearImages.insert(PfLowerCase(m_ptable->m_imageColorGrade));
+         for (IEditable *const edit : m_ptable->m_vedit)
+            if (edit->GetItemType() == ItemTypeEnum::eItemPrimitive)
+               linearImages.insert(PfLowerCase(static_cast<Primitive *>(edit)->m_d.m_szNormalMap));
+      }
+      m_renderer->m_renderDevice->m_mipmapsOnUpload = fit.uploadOnLoad;
+      auto loadImage = [maxTexDim, playfieldMaxTexDim, &playfieldClassImages, &fit, &linearImages, &mutex, &nLoadInProgress, &estimatedInProgressMem, preloadCache, this, &failedPreloads](Texture *image, bool resizeOnLowMem)
       {
          bool readyToLoad = false;
          const size_t neededMem = image->GetEstimatedGPUSize() * 3; // 3x: image loader + BaseTexture + rendering API copy
@@ -960,6 +1077,11 @@ Player::Player(PinTable *const table, const int playMode)
                            break;
                         }
                      }
+                  if (!uploaded && fit.uploadOnLoad && !resizeOnLowMem)
+                  {
+                     m_renderer->m_renderDevice->UploadTexture(image, linearImages.contains(PfLowerCase(image->m_name)));
+                     uploaded = true;
+                  }
                   if (!uploaded)
                   {
                      // We could upload all images, but this would need support for dynamic change of 'force linear' and would lead to load all VR textures on lower end systems
@@ -1042,6 +1164,7 @@ Player::Player(PinTable *const table, const int playMode)
 
    //----------------------------------------------------------------------------------
 
+   m_renderer->m_renderDevice->m_mipmapsOnUpload = false;
    PLOGI << "Initializing renderer"; // For profiling
    m_progressDialog.SetProgress("Initializing Renderer..."s, 60);
 
@@ -1137,7 +1260,7 @@ Player::Player(PinTable *const table, const int playMode)
    m_physics->StartPhysics();
    m_renderer->RenderFrame();
 
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(__APPLE__) && defined(TARGET_OS_IOS) && TARGET_OS_IOS)
    // Free compressed source data (PNG/JPEG/WebP) from all images - no longer needed after textures are on GPU
    {
       // EXCEPT images used by DispReel score reels: ReelDmd re-decodes them on the
@@ -1148,19 +1271,23 @@ Player::Player(PinTable *const table, const int playMode)
       // also drop the compressed source, GetRawBitmap can no longer produce pixels
       // and the reel view stays blank. Keep their source bytes (a handful of small
       // digit strips, negligible memory).
-      std::set<const Texture*> keepReelImages;
+      std::set<const Texture*> keepImages;
       for (IEditable* hitable : m_vhitables)
          if (hitable->GetItemType() == ItemTypeEnum::eItemDispReel)
          {
             const Texture* tex = m_ptable->GetImage(static_cast<DispReel*>(hitable)->m_d.m_szImage);
             if (tex != nullptr)
-               keepReelImages.insert(tex);
+               keepImages.insert(tex);
          }
+
+      // A match without a photo of the table shows its playfield image instead (VersusLink::BuildPicture)
+      if (g_versus != nullptr && m_ptable->GetImage(m_ptable->m_image) != nullptr)
+         keepImages.insert(m_ptable->GetImage(m_ptable->m_image));
 
       size_t totalFreed = 0;
       for (auto image : m_ptable->m_vimage)
       {
-         if (keepReelImages.find(image) != keepReelImages.end())
+         if (keepImages.find(image) != keepImages.end())
             continue;
          totalFreed += image->ReleaseSourceData();
       }

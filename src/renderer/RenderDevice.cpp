@@ -2413,6 +2413,10 @@ void RenderDevice::Flip()
    // Schedule frame presentation (non blocking call, simply queueing the present command in the driver's render queue with a schedule for execution)
    #if defined(ENABLE_BGFX)
    // Process pending texture upload/mipmap generation before flipping the frame
+   // While a table loads nothing is drawn, so no view is open yet, and the mipmaps of all images would wait for the first
+   // drawn frame: every image would then be there twice, on top of what that frame needs.
+   if (m_mipmapsOnUpload && !m_pendingTextureUploads.empty() && m_activeViewId < 2)
+      NextView();
    for (auto it = m_pendingTextureUploads.cbegin(); it != m_pendingTextureUploads.cend();)
    {
       (*it)->GetCoreTexture(true);
