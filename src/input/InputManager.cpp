@@ -1,6 +1,7 @@
 // license:GPLv3+
 
 #include "core/stdafx.h"
+#include "core/versus/VersusLink.h"
 #include "core/VPXPluginAPIImpl.h"
 #include "renderer/VRDevice.h"
 
@@ -779,7 +780,7 @@ void InputManager::PushTouchEvent(SDL_FingerID fingerId, float relativeX, float 
          if (++m_touchRegionHold[i] == 1)
          {
             m_inputActions[region.actionId]->SetDirectState(region.directStateSlot, true);
-            if (region.actionId == GetStartActionId())
+            if (region.actionId == GetStartActionId() && !(g_versus && g_versus->Holding()))
                fireEmStartDIK(true);
          }
       }
@@ -813,6 +814,8 @@ void InputManager::CreateInputActions()
          {
             if (g_pplayer->m_liveUI->IsInGameUIOpened())
                return;
+            if (g_versus && g_versus->Holds(action.GetActionId(), isPressed)) // the match has not begun yet
+               return;
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
             g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
@@ -835,7 +838,16 @@ void InputManager::CreateInputActions()
                m_leftkey_down_usec = usec();
                m_leftkey_down_frame = g_pplayer->m_overall_frames;
             }
-            CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
+            unsigned int id = action.GetActionId();
+            if (g_versus) // an attack from the other player can swap left and right
+            {
+               const unsigned int other = id == m_leftFlipperActionId ? m_rightFlipperActionId
+                  : id == m_rightFlipperActionId                      ? m_leftFlipperActionId
+                  : id == m_stagedLeftFlipperActionId                 ? m_stagedRightFlipperActionId
+                                                                      : m_stagedLeftFlipperActionId;
+               id = g_versus->FlipperAction(id, other, isPressed);
+            }
+            CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(id)) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
             g_pplayer->m_playCheck.OnKeyEvent(&dispparams, isPressed);
             g_pplayer->m_ptable->FireDispID(isPressed ? DISPID_GameEvents_KeyDown : DISPID_GameEvents_KeyUp, &dispparams);

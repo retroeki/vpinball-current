@@ -63,6 +63,9 @@ set(VPX_SOURCES
    src/core/playcheck/PlayCheckRecorder.h
    src/core/playcheck/PlayCheckProbe.cpp
    src/core/playcheck/PlayCheckProbe.h
+   src/core/versus/ScriptBall.h
+   src/core/versus/VersusLink.cpp
+   src/core/versus/VersusLink.h
    src/core/ReelDmd.cpp
    src/core/ReelDmd.h
    src/core/ReelClassifier.cpp

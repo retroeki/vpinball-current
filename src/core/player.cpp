@@ -56,6 +56,7 @@ static size_t getAvailableMemoryMB() {
 #include "core/replay/ReplayRecorder.h"
 #include "core/replay/ReplayGhost.h"
 #include "core/replay/ReplayPlayer.h"
+#include "core/versus/VersusLink.h"
 #include "renderer/Anaglyph.h"
 #include "renderer/VRDevice.h"
 #include "renderer/typedefs3D.h"
@@ -785,6 +786,9 @@ Player::Player(PinTable *const table, const int playMode)
    if (!IsEditorMode() && m_replayPlayer == nullptr && m_ptable->m_settings.GetStandalone_ReplayGhost())
       m_replayGhost = new ReplayGhost(this, replayFile);
 
+   if (!IsEditorMode() && m_replayPlayer == nullptr)
+      VersusLink::Create(this);
+
    InitFPS();
 
    //----------------------------------------------------------------------------------
@@ -1250,6 +1254,7 @@ Player::~Player()
       m_replayRecorder = nullptr; // physics no longer feeds the recorder from here on
       delete recorder;
    }
+   VersusLink::Destroy();
    delete m_replayGhost;
    m_replayGhost = nullptr;
    delete m_replayPlayer;
