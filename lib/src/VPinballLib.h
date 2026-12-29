@@ -45,6 +45,11 @@ struct WebUploadData {
    uint64_t totalBytes;   // total file size advertised by client (?length=...)
 };
 
+struct GameWaitData {
+   int state;           // 1 waiting, 0 over, -1 the game does not run
+   string text;         // why it does not
+};
+
 struct CommandData {
    string command;
    string data;
