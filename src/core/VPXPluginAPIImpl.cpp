@@ -4,6 +4,7 @@
 #include "VPXPluginAPIImpl.h"
 #ifdef __LIBVPINBALL__
 #include "lib/src/VPinballLib.h"
+#include "lib/src/VPXProgress.h"
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -748,6 +749,8 @@ void VPXPluginAPIImpl::OnGameWait(const unsigned int msgId, void* userData, void
    const bool closing = g_pplayer == nullptr || (g_pplayer->GetCloseState() != Player::CS_PLAYING && g_pplayer->GetCloseState() != Player::CS_USER_INPUT);
    wait->stop = (closing || GetInstance().m_tableStarted) ? 1 : 0;
 #ifdef __LIBVPINBALL__
+   if (VPXProgress::s_cancelled) // the player does not want the table any more
+      wait->stop = 1;
    if (!closing)
    {
       VPinballLib::GameWaitData data { wait->state, wait->text ? wait->text : "" };
