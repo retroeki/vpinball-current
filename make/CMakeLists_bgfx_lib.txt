@@ -304,6 +304,18 @@ if(PLATFORM STREQUAL "ios" OR PLATFORM STREQUAL "ios-simulator")
       # checks its version first: nothing here calls avcodec_version, so without this the link would leave it out
       "-Wl,-u,_avcodec_version"
    )
+   # the rest of what an add-on that opens video files itself looks up the same way: most of it is used by
+   # nothing here, or only by a plugin that may be off
+   foreach(_ff
+      avutil_version av_malloc av_freep av_strerror av_frame_alloc av_frame_free av_frame_unref
+      avcodec_alloc_context3 avcodec_free_context avcodec_parameters_to_context avcodec_open2
+      avcodec_send_packet avcodec_receive_frame avcodec_flush_buffers av_packet_alloc av_packet_free
+      av_packet_unref av_packet_get_side_data av_new_packet avcodec_find_decoder avformat_version
+      avformat_alloc_context avformat_open_input avformat_find_stream_info avformat_close_input
+      av_find_best_stream av_read_frame av_seek_frame avio_alloc_context avio_context_free swscale_version
+      sws_getContext sws_freeContext sws_scale sws_setColorspaceDetails sws_getCoefficients)
+      target_link_libraries(vpinball PUBLIC "-Wl,-u,_${_ff}")
+   endforeach()
 elseif(PLATFORM STREQUAL "android")
    target_link_libraries(vpinball PUBLIC
       EGL
