@@ -57,6 +57,10 @@ run "ScoreView box with a score and a PuP video" \
    sh -c "g++ -std=c++20 -Ilib/src -Iplugins/scoreview tests/scoreview/test-scorepanel.cpp -o $OUT/tsp && $OUT/tsp"
 run "table display hidden in portrait" \
    sh -c "g++ -std=c++17 -Isrc tests/test-portrait-dmd.cpp -o $OUT/pd && $OUT/pd"
+run "image sizes after a memory kill" \
+   sh -c "g++ -std=c++20 -Isrc tests/test-image-fit.cpp -o $OUT/tif && $OUT/tif tests/imagefit/large-vr-mod.txt"
+run "images of a table that loads" \
+   sh -c "g++ -std=c++20 -O1 -g -fsanitize=address -Isrc tests/test-pending-uploads.cpp -pthread -o $OUT/tpu && $OUT/tpu"
 run "External DMD: large displays fit" \
    sh -c "g++ -std=c++20 -Itests/dmdutil/stub -Iplugins tests/dmdutil/test-external-dmd.cpp -pthread -o $OUT/ted && $OUT/ted"
 run "patcher rule: Controller.Pause in If" python3 tests/scriptpatcher/test_controller_pause_if.py

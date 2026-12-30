@@ -2415,20 +2415,13 @@ void RenderDevice::Flip()
    // Process pending texture upload/mipmap generation before flipping the frame
    // While a table loads nothing is drawn, so no view is open yet, and the mipmaps of all images would wait for the first
    // drawn frame: every image would then be there twice, on top of what that frame needs.
-   if (m_mipmapsOnUpload && !m_pendingTextureUploads.empty() && m_activeViewId < 2)
+   if (m_mipmapsOnUpload && !m_pendingTextureUploads.IsEmpty() && m_activeViewId < 2)
       NextView();
-   for (auto it = m_pendingTextureUploads.cbegin(); it != m_pendingTextureUploads.cend();)
-   {
-      (*it)->GetCoreTexture(true);
-      if ((*it)->IsMipMapGenerated())
+   m_pendingTextureUploads.Process([](Sampler& sampler)
       {
-         it = m_pendingTextureUploads.erase(it);
-      }
-      else
-      {
-         ++it;
-      }
-   }
+         sampler.GetCoreTexture(true);
+         return sampler.IsMipMapGenerated();
+      });
    SubmitAndFlipFrame();
 
    #elif defined(ENABLE_OPENGL)
@@ -2549,7 +2542,7 @@ void RenderDevice::UploadTexture(ITexManCacheable* texture, const bool linearRGB
    #if defined(ENABLE_BGFX)
    // BGFX dispatch operations to the render thread, so the texture manager does not actually loads data to the GPU nor perform mipmap generation
    m_frameMutex.lock();
-   m_pendingTextureUploads.push_back(sampler);
+   m_pendingTextureUploads.Add(sampler);
    SubmitRenderFrame(); // Submit texture upload to render thread
    SubmitRenderFrame(); // Block until render thread has processed the pending texture uploads and mipmap generations
    m_frameMutex.unlock();

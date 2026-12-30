@@ -2083,6 +2083,8 @@ HRESULT PinTable::LoadGameFromFilename(const string& filename, VPXFileFeedback& 
                         return hr;
 
                      m_vimage[i] = Texture::CreateFromStream(pstmItem, loadfileversion, this);
+                     if (m_vimage[i])
+                        m_vimage[i]->m_numberInTable = i;
                      feedback.ImageHasBeenProcessed(++count, ctextures);
                      pstmItem->Release();
                      pstmItem = nullptr;

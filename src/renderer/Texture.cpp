@@ -1916,6 +1916,24 @@ std::shared_ptr<const BaseTexture> Texture::GetRawBitmap(bool resizeOnLowMem, un
    auto buffer = m_imageBuffer.lock();
    if (buffer)
       return buffer;
+   if (m_readAgain && m_ppb->m_buffer.empty())
+   {
+      const uint64_t start = usec();
+      const vector<uint8_t> data = (*m_readAgain)(m_numberInTable);
+      if (!data.empty())
+         buffer = std::shared_ptr<BaseTexture>(BaseTexture::CreateFromData(data.data(), data.size(), true, m_readAgainDimension, true));
+      if (buffer == nullptr)
+      {
+         PLOGE << "Image '" << m_name << "' could not be read again, it is not shown";
+         buffer = std::shared_ptr<BaseTexture>(BaseTexture::Create(1, 1, BaseTexture::SRGBA));
+         *static_cast<uint32_t*>(buffer->data()) = 0; // nothing to see
+      }
+      else
+         PLOGI << "Image '" << m_name << "' is drawn for the first time, read in " << (usec() - start) / 1000 << " ms";
+      m_imageBuffer = buffer;
+      UpdateOpaque();
+      return buffer;
+   }
    //PLOGD << "Decoding image " << m_name;
    buffer = std::shared_ptr<BaseTexture>(BaseTexture::CreateFromData(m_ppb->m_buffer.data(), m_ppb->m_buffer.size(), true, maxTexDimension, resizeOnLowMem));
    m_imageBuffer = buffer;

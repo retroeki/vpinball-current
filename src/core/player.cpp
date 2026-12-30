@@ -76,6 +76,7 @@ static size_t getAvailableMemoryMB() {
 #include "plugins/VPXPlugin.h"
 #include "core/VPXPluginAPIImpl.h"
 #include "core/ReelDmd.h"
+#include "core/ImageFit.h"
 #include "parts/dispreel.h"
 #include <set>
 
@@ -227,7 +228,7 @@ namespace
    };
 }
 
-static ankerl::unordered_dense::set<string> SelectPlayfieldClassImages(PinTable* const table, const unsigned int maxTexDim, const unsigned int playfieldMaxTexDim)
+static ankerl::unordered_dense::set<string> SelectPlayfieldClassImages(PinTable* const table, const unsigned int maxTexDim, const unsigned int playfieldMaxTexDim, const bool whateverTheyTake = false)
 {
    ankerl::unordered_dense::set<string> selected;
    if (playfieldMaxTexDim == 0 || playfieldMaxTexDim <= maxTexDim)
@@ -427,7 +428,7 @@ static ankerl::unordered_dense::set<string> SelectPlayfieldClassImages(PinTable*
          << (budgetMB > 0 ? std::to_string(budgetMB) + " MB" : "unlimited"s) << ", device RAM "
          << (totalMemMB > 0 ? std::to_string(totalMemMB) + " MB" : "unknown"s) << ", table textures at the global cap ~" << tableTexMB << " MB, "
          << ranked.size() << " candidate(s)";
-   if (budgetMB > 0 && totalMemMB > 0 && tableTexMB * 4 > totalMemMB)
+   if (!whateverTheyTake && budgetMB > 0 && totalMemMB > 0 && tableTexMB * 4 > totalMemMB)
    {
       PLOGW << "Playfield texture cap: skipped, this table's textures (~" << tableTexMB << " MB) already exceed a quarter of device RAM (" << totalMemMB << " MB)";
       return selected;
@@ -470,6 +471,7 @@ static ankerl::unordered_dense::set<string> SelectPlayfieldClassImages(PinTable*
 // So when that would not fit, each image goes to the GPU as soon as it is decoded, which costs loading time but no detail.
 // Should even that be too much, images are made smaller, those of the playfield last and least. A size set for the table
 // itself is never changed.
+// Android has a rule of its own, below.
 // ---------------------------------------------------------------------------------------------------------------------
 namespace
 {
@@ -488,6 +490,7 @@ namespace
    constexpr size_t kTexFitReservePlaying = (size_t)1400 << 20;
 }
 
+#if !defined(__ANDROID__)
 static TextureFit FitTexturesToMemory(const PinTable* const table, const unsigned int maxTexDim, const unsigned int playfieldMaxTexDim, ankerl::unordered_dense::set<string>& playfieldClassImages)
 {
    TextureFit fit { maxTexDim, playfieldMaxTexDim, false };
@@ -550,6 +553,126 @@ static TextureFit FitTexturesToMemory(const PinTable* const table, const unsigne
    }
    return fit;
 }
+#else
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Android: only for a table the app sets a first step for, as Android ended it while it loaded. What is free is told for the
+// whole device there, and Android frees more by ending other apps: a phone with little free would show many tables with
+// smaller images that load well as they are.
+//
+// First, images this table was never seen to draw are not loaded: a mod often carries a second set of artwork, a VR room, a
+// cabinet. Of Godzilla (Stern 2021)'s 2298 images 584 were ever drawn, after some ten games; the others took 1 GB of the
+// 1.7 at 512. The list of images drawn is saved when a table closes (CacheMode), so the first game has all of them. One that
+// is drawn after all is read from the table's file at that moment, and is on the list from then on.
+// Then the others are made smaller, the playfield and the plastics last (ImageFit.h).
+// ---------------------------------------------------------------------------------------------------------------------
+namespace
+{
+   // Reads single images from the table's file, which stays open from the first one on
+   class TableImages final
+   {
+   public:
+      explicit TableImages(const string& filename) : m_filename(filename) { }
+      ~TableImages()
+      {
+         if (m_game)
+            m_game->Release();
+         if (m_root)
+            m_root->Release();
+      }
+
+      vector<uint8_t> Read(const int number)
+      {
+         const std::lock_guard lock(m_mutex);
+         if (m_root == nullptr)
+         {
+            if (FAILED(StgOpenStorage(MakeWString(m_filename).c_str(), nullptr, STGM_TRANSACTED | STGM_READ, nullptr, 0, &m_root)))
+            {
+               m_root = nullptr;
+               return {};
+            }
+            if (FAILED(m_root->OpenStorage(L"GameStg", nullptr, STGM_DIRECT | STGM_READ | STGM_SHARE_EXCLUSIVE, nullptr, 0, &m_game)))
+               m_game = nullptr;
+            IStream* stream;
+            if (m_game && SUCCEEDED(m_game->OpenStream(L"Version", nullptr, STGM_DIRECT | STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream)))
+            {
+               ULONG read;
+               stream->Read(&m_version, sizeof(int), &read);
+               stream->Release();
+            }
+         }
+         IStream* stream;
+         if (m_game == nullptr || FAILED(m_game->OpenStream((L"Image" + std::to_wstring(number)).c_str(), nullptr, STGM_DIRECT | STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream)))
+            return {};
+         const std::unique_ptr<Texture> image(Texture::CreateFromStream(stream, m_version, nullptr)); // none of these is a link
+         stream->Release();
+         return image ? image->TakeSourceData() : vector<uint8_t>();
+      }
+
+   private:
+      const string m_filename;
+      std::mutex m_mutex;
+      IStorage* m_root = nullptr;
+      IStorage* m_game = nullptr;
+      int m_version = CURRENT_FILE_FORMAT_VERSION;
+   };
+}
+
+static TextureFit FitTexturesToMemory(PinTable* const table, const unsigned int maxTexDim, const unsigned int playfieldMaxTexDim, ankerl::unordered_dense::set<string>& playfieldClassImages, const tinyxml2::XMLElement* const drawnBefore)
+{
+   TextureFit fit { maxTexDim, playfieldMaxTexDim, false };
+   const int firstStep = table->m_settings.GetPlayer_TexFitStep();
+   if (firstStep == 0)
+      return fit;
+   if (maxTexDim != (unsigned int)g_pvp->m_settings.GetPlayer_MaxTexDimension())
+   {
+      PLOGI << "Images: their size is set for this table";
+      return fit;
+   }
+
+   // Without a higher cap of its own (0, or a lower one) the art has the one of all images; 0 there: no cap
+   const unsigned int artMaxTexDim = maxTexDim == 0 ? 0 : max(playfieldMaxTexDim, maxTexDim);
+   // Chosen by the least they get, and whatever that takes: what they get in the end is part of the choice below
+   playfieldClassImages = SelectPlayfieldClassImages(table, ::ImageFit::kSmallest, artMaxTexDim == 0 ? ::ImageFit::kSmallestArt : min(artMaxTexDim, ::ImageFit::kSmallestArt), true);
+
+   ankerl::unordered_dense::set<string> drawn;
+   if (drawnBefore)
+      for (auto node = drawnBefore->FirstChildElement("texture"); node != nullptr; node = node->NextSiblingElement())
+         if (const char* const name = node->GetText(); name != nullptr)
+            drawn.insert(name);
+   // Read again and again (the score's reels, see ReelDmd) or by others than the renderer
+   ankerl::unordered_dense::set<string> needed { PfLowerCase(table->m_image) };
+   for (IEditable* const edit : table->m_vedit)
+      if (edit->GetItemType() == ItemTypeEnum::eItemDispReel)
+         needed.insert(PfLowerCase(static_cast<DispReel*>(edit)->m_d.m_szImage));
+
+   vector<::ImageFit::Image> images;
+   vector<Texture*> notDrawn;
+   size_t available = AvailableMemory();
+   for (Texture* const tex : table->m_vimage)
+   {
+      const string lname = PfLowerCase(tex->m_name);
+      if (!drawn.empty() && !drawn.contains(tex->m_name) && !needed.contains(lname) && tex->m_numberInTable >= 0 && !table->GetImageLink(tex))
+      {
+         notDrawn.push_back(tex);
+         if (available != 0)
+            available += tex->GetFileSize();
+      }
+      else
+         images.push_back({ tex->m_width, tex->m_height, tex->IsHDR(), playfieldClassImages.contains(lname) });
+   }
+
+   const ::ImageFit::Sizes sizes = ::ImageFit::Choose(images, available, firstStep, maxTexDim, artMaxTexDim);
+   fit.maxTexDim = sizes.dim;
+   fit.playfieldMaxTexDim = sizes.artDim == 0 ? 16384 : sizes.artDim;
+   const auto read = std::make_shared<const Texture::ReadFromTable>([file = std::make_shared<TableImages>(table->m_filename)](const int number) { return file->Read(number); });
+   for (Texture* const tex : notDrawn)
+      tex->SetAside(read, playfieldClassImages.contains(PfLowerCase(tex->m_name)) ? fit.playfieldMaxTexDim : fit.maxTexDim);
+   PLOGI << "Images: " << images.size() << " of " << table->m_vimage.size() << " loaded, the others were never drawn; ~" << (sizes.bytes >> 20) << " MB at " << fit.maxTexDim << " (playfield "
+         << fit.playfieldMaxTexDim << "), first step " << firstStep << ", " << (available >> 20) << " MB of memory left";
+   return fit;
+}
+#endif
 
 Player::Player(PinTable *const table, const int playMode)
    : m_ptable(table)
@@ -978,7 +1101,11 @@ Player::Player(PinTable *const table, const int playMode)
       // VLM bake atlases, legacy 'playfield'/'plastic' names) may use the higher playfield cap, within the memory
       // budget. Selected once here by geometry, see SelectPlayfieldClassImages.
       ankerl::unordered_dense::set<string> playfieldClassImages = SelectPlayfieldClassImages(m_ptable, maxTexDim, playfieldMaxTexDim);
+      #if defined(__ANDROID__)
+      const TextureFit fit = FitTexturesToMemory(m_ptable, maxTexDim, playfieldMaxTexDim, playfieldClassImages, preloadCache);
+#else
       const TextureFit fit = FitTexturesToMemory(m_ptable, maxTexDim, playfieldMaxTexDim, playfieldClassImages);
+#endif
       maxTexDim = fit.maxTexDim;
       playfieldMaxTexDim = fit.playfieldMaxTexDim;
       // The images that are used as they are, without sRGB conversion: an upload of the other kind would be of no use
@@ -1146,7 +1273,8 @@ Player::Player(PinTable *const table, const int playMode)
 #endif
       ThreadPool pool(nThreads);
       for (auto image : m_ptable->m_vimage)
-         pool.enqueue(loadImage, image, false);
+         if (!image->IsSetAside())
+            pool.enqueue(loadImage, image, false);
       pool.wait_until_empty();
       pool.wait_until_nothing_in_flight();
 #if defined(__ANDROID__)

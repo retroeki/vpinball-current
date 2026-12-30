@@ -3,6 +3,7 @@
 #pragma once
 
 #include "unordered_dense.h"
+#include <functional>
 
 #define MIN_TEXTURE_SIZE 8u
 
@@ -180,6 +181,18 @@ public:
    }
 #endif
 
+   // An image the table was never seen to draw: its data leaves the memory. Should it be drawn after all, 'read' brings the
+   // data back from the table's file, by the image's number there.
+   using ReadFromTable = std::function<vector<uint8_t>(int)>;
+   void SetAside(std::shared_ptr<const ReadFromTable> read, const unsigned int maxTexDimension)
+   {
+      m_readAgain = std::move(read);
+      m_readAgainDimension = maxTexDimension;
+      m_ppb->m_buffer = vector<uint8_t>();
+   }
+   bool IsSetAside() const { return m_readAgain != nullptr; }
+   vector<uint8_t> TakeSourceData() { return std::move(m_ppb->m_buffer); }
+
    const uint8_t* GetMD5Hash() const { UpdateMD5(); return m_md5Hash; }
    bool IsOpaque() const override { UpdateOpaque(); return m_isOpaque; }
    bool IsHDR() const;
@@ -189,6 +202,7 @@ public:
    float m_alphaTestValue = static_cast<float>(-1.0 / 255.0); // Alpha test value (defaults to negative, that is to say disabled)
    const unsigned int m_width = 0;
    const unsigned int m_height = 0;
+   int m_numberInTable = -1; // of its stream in the table's file
 
 private:
    Texture(string name, PinBinary* ppb, unsigned int width, unsigned int height); // Private to forbid uninitialized objects
@@ -200,6 +214,8 @@ private:
    void SetIsOpaque(const bool v) const;
 
    PinBinary *const m_ppb; // Original data blob of the image, always defined
+   std::shared_ptr<const ReadFromTable> m_readAgain; // see SetAside
+   unsigned int m_readAgainDimension = 0;
    const uint64_t m_liveHash;
 
    // These fields are (lazily) computed from the data, therefore they do not impact the constness of the object

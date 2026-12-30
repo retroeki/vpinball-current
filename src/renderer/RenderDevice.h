@@ -7,6 +7,7 @@
 #include "parts/Material.h"
 #include "Texture.h"
 #include "Sampler.h"
+#include "PendingUploads.h"
 #include "RenderTarget.h"
 #include "RenderState.h"
 #include "IndexBuffer.h"
@@ -325,7 +326,7 @@ private:
    bool m_renderDeviceAlive;
    std::thread m_renderThread;
    static void RenderThread(RenderDevice* rd, const bgfx::Init& init);
-   vector<std::shared_ptr<Sampler>> m_pendingTextureUploads;
+   PendingUploads<Sampler> m_pendingTextureUploads;
    std::unique_ptr<ShaderState> m_uniformState = nullptr;
 
    class tBGFXCallback : public bgfx::CallbackI
