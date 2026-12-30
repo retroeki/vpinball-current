@@ -5,6 +5,10 @@
 #include <cstring>
 #include <charconv>
 #include <algorithm>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "plugins/VPXPlugin.h"
@@ -44,7 +48,15 @@ static unsigned int getDmdSrcMsgId;
 static std::mutex sourceMutex;
 static std::thread updateThread;
 static DisplaySrcId selectedDmdId = {};
-static bool isRunning = false;
+
+// One game, held by the plugin and by the game's update thread
+struct GameSession
+{
+   std::atomic<bool> running { true };
+   std::mutex mutex;
+   bool connecting = true; // the thread still makes its display; under the mutex
+};
+static std::shared_ptr<GameSession> session;
 
 static DMDUtil::DMD* pDmd = nullptr;
 
@@ -117,6 +129,32 @@ void DMDUTILCALLBACK OnDMDUtilLog(DMDUtil_LogLevel logLevel, const char* format,
 #define DMDUTIL_MAX_FRAME_W 256
 #define DMDUTIL_MAX_FRAME_H 64
 
+// Box-average downscale of a srcW x srcH image to dstW x dstH, written as RGB24
+// at dst, dstStride pixels per row. addPixel(i, sum) adds source pixel i to sum.
+template <typename AddPixel>
+static void BoxDownscale(const int srcW, const int srcH, uint8_t* const dst, const int dstW, const int dstH, const int dstStride, const AddPixel& addPixel)
+{
+   for (int y = 0; y < dstH; y++)
+   {
+      const int sy0 = y * srcH / dstH;
+      const int sy1 = std::max(sy0 + 1, (y + 1) * srcH / dstH);
+      for (int x = 0; x < dstW; x++)
+      {
+         const int sx0 = x * srcW / dstW;
+         const int sx1 = std::max(sx0 + 1, (x + 1) * srcW / dstW);
+         unsigned int sum[3] = { 0, 0, 0 };
+         for (int sy = sy0; sy < sy1; sy++)
+            for (int sx = sx0; sx < sx1; sx++)
+               addPixel((size_t)sy * srcW + sx, sum);
+         const unsigned int n = (unsigned int)((sy1 - sy0) * (sx1 - sx0));
+         uint8_t* const d = &dst[((size_t)y * dstStride + x) * 3];
+         d[0] = (uint8_t)(sum[0] / n);
+         d[1] = (uint8_t)(sum[1] / n);
+         d[2] = (uint8_t)(sum[2] / n);
+      }
+   }
+}
+
 // Box-average downscale of a tightly packed sRGB888 image to fit within
 // maxW x maxH, preserving aspect ratio. Copies through unchanged when the
 // source already fits. Reel composites are arbitrarily sized (built from the
@@ -135,42 +173,60 @@ static void FitRGB24(const std::vector<uint8_t>& src, const int srcW, const int 
    dstW = std::max(1, (int)(srcW * scale));
    dstH = std::max(1, (int)(srcH * scale));
    dst.assign((size_t)dstW * dstH * 3, 0);
-   for (int y = 0; y < dstH; y++)
+   BoxDownscale(srcW, srcH, dst.data(), dstW, dstH, dstW, [&src](const size_t i, unsigned int* const sum) {
+      const uint8_t* const p = &src[i * 3];
+      sum[0] += p[0];
+      sum[1] += p[1];
+      sum[2] += p[2];
+   });
+}
+
+// A display larger than the frame cap (the LCD of a SPIKE 2 game is 1360x768):
+// shrink it to fit, keeping its shape, centered on black in a full 256x64 frame.
+// ZeDMD and Pixelcade scale 256x64 to their panel, but not a size of its own.
+static void FitDisplay(const void* const frame, const unsigned int format, const int srcW, const int srcH, std::vector<uint8_t>& dst)
+{
+   const bool wide = srcW * DMDUTIL_MAX_FRAME_H >= srcH * DMDUTIL_MAX_FRAME_W;
+   const int w = wide ? DMDUTIL_MAX_FRAME_W : std::max(1, srcW * DMDUTIL_MAX_FRAME_H / srcH);
+   const int h = wide ? std::max(1, srcH * DMDUTIL_MAX_FRAME_W / srcW) : DMDUTIL_MAX_FRAME_H;
+   dst.assign(DMDUTIL_MAX_FRAME_W * DMDUTIL_MAX_FRAME_H * 3, 0);
+   uint8_t* const out = &dst[((DMDUTIL_MAX_FRAME_H - h) / 2 * DMDUTIL_MAX_FRAME_W + (DMDUTIL_MAX_FRAME_W - w) / 2) * 3];
+   switch (format)
    {
-      const int sy0 = y * srcH / dstH;
-      const int sy1 = std::max(sy0 + 1, (y + 1) * srcH / dstH);
-      for (int x = 0; x < dstW; x++)
-      {
-         const int sx0 = x * srcW / dstW;
-         const int sx1 = std::max(sx0 + 1, (x + 1) * srcW / dstW);
-         unsigned int sum[3] = { 0, 0, 0 };
-         for (int sy = sy0; sy < sy1; sy++)
-            for (int sx = sx0; sx < sx1; sx++)
-            {
-               const uint8_t* const p = &src[((size_t)sy * srcW + sx) * 3];
-               sum[0] += p[0];
-               sum[1] += p[1];
-               sum[2] += p[2];
-            }
-         const unsigned int n = (unsigned int)((sy1 - sy0) * (sx1 - sx0));
-         uint8_t* const d = &dst[((size_t)y * dstW + x) * 3];
-         d[0] = (uint8_t)(sum[0] / n);
-         d[1] = (uint8_t)(sum[1] / n);
-         d[2] = (uint8_t)(sum[2] / n);
-      }
+   case CTLPI_DISPLAY_FORMAT_LUM32F:
+      BoxDownscale(srcW, srcH, out, w, h, DMDUTIL_MAX_FRAME_W, [p = static_cast<const float*>(frame)](const size_t i, unsigned int* const sum) {
+         sum[0] += (uint8_t)(p[i] * tintR);
+         sum[1] += (uint8_t)(p[i] * tintG);
+         sum[2] += (uint8_t)(p[i] * tintB);
+      });
+      break;
+   case CTLPI_DISPLAY_FORMAT_SRGB888:
+      BoxDownscale(srcW, srcH, out, w, h, DMDUTIL_MAX_FRAME_W, [p = static_cast<const uint8_t*>(frame)](const size_t i, unsigned int* const sum) {
+         sum[0] += p[i * 3];
+         sum[1] += p[i * 3 + 1];
+         sum[2] += p[i * 3 + 2];
+      });
+      break;
+   case CTLPI_DISPLAY_FORMAT_SRGB565:
+      BoxDownscale(srcW, srcH, out, w, h, DMDUTIL_MAX_FRAME_W, [p = static_cast<const uint16_t*>(frame)](const size_t i, unsigned int* const sum) {
+         const unsigned int r = p[i] >> 11, g = (p[i] >> 5) & 0x3F, b = p[i] & 0x1F;
+         sum[0] += (r << 3) | (r >> 2);
+         sum[1] += (g << 2) | (g >> 4);
+         sum[2] += (b << 3) | (b >> 2);
+      });
+      break;
    }
 }
 
 static void RescanSources(const bool quiet);
 
-static void UpdateThread()
+static void UpdateThread(const std::shared_ptr<GameSession> game)
 {
    // Create the device on this background thread: FindDisplays runs
    // ConnectDMDServer synchronously, and an unreachable dmdserver host blocks
    // on the TCP connect for the full kernel timeout (~2 minutes). Doing this
    // in the game-start broadcast handler froze table loading for that long.
-   // Note: a close during such a hang is covered by the app-side process kill.
-   if (!pDmd)
+   // A game that ends during such a hang does not wait for it (see onGameEnd).
    {
       DMDUtil::DMD* const dmd = new DMDUtil::DMD();
 
@@ -183,18 +239,26 @@ static void UpdateThread()
       if (dumpDMDRawProp_Val)
           dmd->DumpDMDRaw();
 
-      tintR = static_cast<uint8_t>(lumTintRProp_Val);
-      tintG = static_cast<uint8_t>(lumTintGProp_Val);
-      tintB = static_cast<uint8_t>(lumTintBProp_Val);
-
-      pDmd = dmd;
+      bool over;
+      {
+         std::lock_guard<std::mutex> lock(game->mutex);
+         game->connecting = false;
+         over = !game->running;
+         if (!over)
+            pDmd = dmd;
+      }
+      if (over)
+      {
+         delete dmd; // the game ended meanwhile and left this thread behind
+         return;
+      }
    }
 
    int lastFrameID = 0;
    uint64_t lastReelVersion = 0;
    int idleTicks = 0;
-   std::vector<uint8_t> reelImage, reelScaled, reelFlat;
-   while (isRunning && pDmd)
+   std::vector<uint8_t> reelImage, reelScaled, reelFlat, fitted;
+   while (game->running)
    {
       // Fixed update at 60 FPS
       std::this_thread::sleep_for(std::chrono::microseconds(16666));
@@ -253,6 +317,16 @@ static void UpdateThread()
          continue;
       lastFrameID = frame.frameId;
 
+      if (selectedDmdId.width > DMDUTIL_MAX_FRAME_W || selectedDmdId.height > DMDUTIL_MAX_FRAME_H)
+      {
+         if (frame.frame != nullptr)
+         {
+            FitDisplay(frame.frame, selectedDmdId.frameFormat, (int)selectedDmdId.width, (int)selectedDmdId.height, fitted);
+            pDmd->UpdateRGB24Data(fitted.data(), DMDUTIL_MAX_FRAME_W, DMDUTIL_MAX_FRAME_H);
+         }
+         continue;
+      }
+
       switch(selectedDmdId.frameFormat) {
          case CTLPI_DISPLAY_FORMAT_LUM32F:
          {
@@ -280,7 +354,6 @@ static void UpdateThread()
             break;
       }
    }
-   isRunning = false;
 }
 
 // Query the bus and (re)select the display source to stream. Called from the
@@ -343,16 +416,36 @@ static void onGameStart(const unsigned int msgId, void* userData, void* msgData)
 {
    // Device creation (and its potentially slow network connect) happens at the
    // top of UpdateThread, never on this (game) thread.
-   isRunning = true;
-   if (!updateThread.joinable())
-      updateThread = std::thread(UpdateThread);
+   if (updateThread.joinable())
+      return;
+   tintR = static_cast<uint8_t>(lumTintRProp_Val);
+   tintG = static_cast<uint8_t>(lumTintGProp_Val);
+   tintB = static_cast<uint8_t>(lumTintBProp_Val);
+   session = std::make_shared<GameSession>();
+   updateThread = std::thread(UpdateThread, session);
 }
 
 static void onGameEnd(const unsigned int msgId, void* userData, void* msgData)
 {
-   isRunning = false;
-   if (updateThread.joinable())
-      updateThread.join();
+   if (session)
+   {
+      bool connecting;
+      {
+         std::lock_guard<std::mutex> lock(session->mutex);
+         session->running = false;
+         connecting = session->connecting;
+      }
+      // A display server that does not answer holds the thread for about two minutes. The table's game is stopped, and
+      // saves its settings and scores, only after this: so the thread is left to end by itself.
+      if (connecting)
+      {
+         LOGI("DMD: still connecting to the display, not waited for");
+         updateThread.detach();
+      }
+      else
+         updateThread.join();
+      session.reset();
+   }
    delete pDmd;
    pDmd = nullptr;
    // Drop the source selection: its GetRenderFrame callback dangles once the

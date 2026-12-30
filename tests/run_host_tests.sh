@@ -57,6 +57,8 @@ run "ScoreView box with a score and a PuP video" \
    sh -c "g++ -std=c++20 -Ilib/src -Iplugins/scoreview tests/scoreview/test-scorepanel.cpp -o $OUT/tsp && $OUT/tsp"
 run "table display hidden in portrait" \
    sh -c "g++ -std=c++17 -Isrc tests/test-portrait-dmd.cpp -o $OUT/pd && $OUT/pd"
+run "External DMD: large displays fit" \
+   sh -c "g++ -std=c++20 -Itests/dmdutil/stub -Iplugins tests/dmdutil/test-external-dmd.cpp -pthread -o $OUT/ted && $OUT/ted"
 run "patcher rule: Controller.Pause in If" python3 tests/scriptpatcher/test_controller_pause_if.py
 run "patcher rule: multiplication in a sub call" \
    sh -c 'B="${PATCH_CORPUS_BUILD:-$HOME/patcher_rule_build}" && cmake -S tests/scriptpatcher/corpus_harness -B "$B" -DCMAKE_BUILD_TYPE=Release && cmake --build "$B" --target patch_corpus -j"$(nproc)" && python3 tests/scriptpatcher/test_multiplication_in_sub_call.py "$B/patch_corpus"'
