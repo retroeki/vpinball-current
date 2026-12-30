@@ -5,6 +5,7 @@
 #include "core/TableDB.h"
 #include "core/VPXPluginAPIImpl.h"
 #include "core/extern.h"
+#include "core/versus/VersusLink.h"
 #include "VPinballLib.h"
 #include "ScorePanel.h"
 #include "VPXProgress.h"
@@ -463,8 +464,23 @@ int VPinballLib::AppInit(int argc, char** argv)
    return 1;
 }
 
+// Game thread only: it runs the table's script
+void VPinballLib::ApplyPlayState(const bool play)
+{
+   if (!g_pplayer)
+      return;
+   if (play && g_pplayer->m_audioPlayer)
+      g_pplayer->m_audioPlayer->LogPlaying("resume, before");
+   g_pplayer->SetPlayState(play);
+   if (!play && g_pplayer->m_audioPlayer)
+      g_pplayer->m_audioPlayer->LogPlaying("pause");
+}
+
 void VPinballLib::AppIterate()
 {
+   // Before the suspend check below: a table paused because the app goes to the background still hears of it
+   m_playStateRequest.Take(&ApplyPlayState);
+
    // Check if we're suspended (surface destroyed, app in background)
    if (m_suspended.load()) {
       // Signal that we've acknowledged the suspend request
@@ -551,6 +567,7 @@ void VPinballLib::AppIterate()
 
       delete g_pplayer;
       g_pplayer = nullptr;
+      m_playStateRequest.Drop();
 
       PLOGI.printf("AppIterate: Closing table after player exit: %s", pActiveTable->m_filename.c_str());
       g_pvp->CloseTable(pActiveTable);
@@ -1215,8 +1232,8 @@ VPINBALL_STATUS VPinballLib::Pause()
 
    PLOGI << "Pause: Setting play state to false and suspending render loop";
 
-   // First pause the game logic
-   g_pplayer->SetPlayState(false);
+   // First pause the game logic: done by the game thread, before it acknowledges the suspend below
+   m_playStateRequest.Ask(false, &ApplyPlayState);
 
    // Pause the audio devices so the SDL audio callback thread parks — without this,
    // Samsung's Freecess sees an active audio thread and refuses to freeze the process
@@ -1274,7 +1291,7 @@ VPINBALL_STATUS VPinballLib::Resume()
       g_pplayer->m_audioPlayer->SetPaused(false);
 
    // Then resume the game logic
-   g_pplayer->SetPlayState(true);
+   m_playStateRequest.Ask(true, &ApplyPlayState);
 
    return VPINBALL_STATUS_SUCCESS;
 }
@@ -1287,9 +1304,7 @@ VPINBALL_STATUS VPinballLib::SoftPause()
    PLOGI << "SoftPause: Pausing game logic only (rendering continues)";
 
    // Only pause the game logic - keep rendering so live settings preview works
-   g_pplayer->SetPlayState(false);
-   if (g_pplayer->m_audioPlayer)
-      g_pplayer->m_audioPlayer->LogPlaying("SoftPause");
+   m_playStateRequest.Ask(false, &ApplyPlayState);
 
    return VPINBALL_STATUS_SUCCESS;
 }
@@ -1300,10 +1315,7 @@ VPINBALL_STATUS VPinballLib::SoftResume()
       return VPINBALL_STATUS_FAILURE;
 
    PLOGI << "SoftResume: Resuming game logic";
-   if (g_pplayer->m_audioPlayer)
-      g_pplayer->m_audioPlayer->LogPlaying("SoftResume, before");
-
-   g_pplayer->SetPlayState(true);
+   m_playStateRequest.Ask(true, &ApplyPlayState);
 
    return VPINBALL_STATUS_SUCCESS;
 }
@@ -1912,7 +1924,8 @@ VPINBALL_STATUS VPinballLib::CaptureScoreView()
       // it, in the pixels of the render target it is drawn into (the backbuffer texture,
       // m_renderWidth x AAfactor): the window's box times the display's pixel density (1
       // on Android, where the host passes pixels; the screen scale on iOS, where it passes
-      // points), and x again from the saved side against that target's real width.
+      // points), and x again from the saved side against that target's real width, but for
+      // a versus match, where the host's x stands.
       VPX::Window* containerWnd = g_pplayer->m_renderer->m_renderDevice->m_outputWnd[0];
       RenderTarget* const bb = g_pplayer->m_renderer->GetBackBufferTexture();
       const int bbW = bb ? bb->GetWidth() : containerWnd->GetPixelWidth();
@@ -1934,7 +1947,8 @@ VPINBALL_STATUS VPinballLib::CaptureScoreView()
       if (const auto pid = Settings::GetRegistry().GetPropertyId("Android", "ScoreViewPosition"); pid.has_value())
          svPos = g_pplayer->m_ptable->m_settings.GetInt(pid.value());
       constexpr int pad = 20;
-      const int panelX = svPos == 0 ? pad : svPos == 2 ? bbW - panelW - pad : (bbW - panelW) / 2;
+      const int panelX = g_versus ? static_cast<int>(static_cast<float>(wndX) * displayScaleX)
+         : svPos == 0 ? pad : svPos == 2 ? bbW - panelW - pad : (bbW - panelW) / 2;
 
       // The screenshot is the FINAL output, after the upscaler, which is not always the
       // backbuffer's size: the crop is scaled to the screenshot's own size when it

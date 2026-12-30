@@ -8,6 +8,7 @@
 #include <mutex>
 #include <atomic>
 #include <condition_variable>
+#include "PlayStateRequest.h"
 #include "../include/vpinball/VPinballLib_C.h"
 #include "WebServer.h"
 #include "core/vpversion.h"
@@ -225,6 +226,9 @@ private:
       bool wasDisabled = false;
       int restoreX = 0, restoreY = 0, restoreW = 0, restoreH = 0;
    } m_scoreViewCapture;
+
+   PlayStateRequest m_playStateRequest;
+   static void ApplyPlayState(bool play);
 
    // Suspend/resume synchronization for safe surface lifecycle handling
    std::atomic<bool> m_suspended{false};           // Request to suspend rendering

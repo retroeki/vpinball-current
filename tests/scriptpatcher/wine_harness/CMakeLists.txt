@@ -85,3 +85,12 @@ target_include_directories(script_ball_test PRIVATE $<TARGET_PROPERTY:vbs_check,
 target_compile_definitions(script_ball_test PRIVATE $<TARGET_PROPERTY:vbs_check,COMPILE_DEFINITIONS>)
 target_compile_options(script_ball_test PRIVATE -Wno-format -w)
 target_link_libraries(script_ball_test PRIVATE pup_screentype m)
+
+# Pausing a table from the app's thread (lib/src/PlayStateRequest.h) on the same engine
+find_package(Threads REQUIRED)
+add_executable(script_pause_test EXCLUDE_FROM_ALL script_pause_test.cpp ${WINE_SOURCES})
+set_target_properties(script_pause_test PROPERTIES C_STANDARD 99 CXX_STANDARD 20)
+target_include_directories(script_pause_test PRIVATE $<TARGET_PROPERTY:vbs_check,INCLUDE_DIRECTORIES> ${VPX_ROOT}/lib/src)
+target_compile_definitions(script_pause_test PRIVATE $<TARGET_PROPERTY:vbs_check,COMPILE_DEFINITIONS>)
+target_compile_options(script_pause_test PRIVATE -Wno-format -w)
+target_link_libraries(script_pause_test PRIVATE pup_screentype m Threads::Threads)
