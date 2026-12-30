@@ -7839,9 +7839,12 @@ std::optional<VPX::Properties::PropertyRegistry::PropId> PinTable::RegisterOptio
 
    const bool isPercent = unit == 1;
 #if VPX_PHONE
-   // A "Desktop DMD" default draws off screen on a phone; FlexDMD shows in the ScoreView
+   // A "Desktop DMD" default draws off screen on a phone; FlexDMD shows in the ScoreView.
+   // Glowing copies of the 3D parts are too much for its graphics chip.
    if (!literals.empty())
       defaultValue = static_cast<float>(TableOptionDefault::ForPhone(literals, static_cast<int>(minValue), static_cast<int>(defaultValue)));
+   else
+      defaultValue = TableOptionDefault::SliderForPhone(name, minValue, defaultValue);
 #endif
    if (!literals.empty())
    {

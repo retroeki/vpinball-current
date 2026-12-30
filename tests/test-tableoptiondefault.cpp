@@ -13,6 +13,7 @@
 #include <vector>
 
 using TableOptionDefault::ForPhone;
+using TableOptionDefault::SliderForPhone;
 
 static int g_fail = 0;
 #define CHECK(cond, msg) do { if (cond) printf("PASS  %s\n", msg); else { printf("FAIL  %s\n", msg); ++g_fail; } } while (0)
@@ -80,6 +81,13 @@ int main(int argc, char** argv)
    CHECK(ForPhone({ "Hide", "Show" }, 0, 1) == 1, "Iron Man 2's 'Desktop DMD' Hide/Show option -> unchanged");
    CHECK(ForPhone({ "Desktop DMD", "FlexDMD" }, 0, 5) == 5, "default out of range -> unchanged");
    CHECK(ForPhone({}, 0, 0) == 0, "no choices -> unchanged");
+   // Godzilla Pro VR mod: Table1.Option("LIGHT: CinemaGI on 3D parts", 0, 2, .05, 1, 1), and its other two CinemaGI options
+   CHECK(SliderForPhone("LIGHT: CinemaGI on 3D parts", 0.f, 1.f) == 0.f, "Godzilla: CinemaGI's copies of the 3D parts -> off");
+   CHECK(SliderForPhone("  cinemagi on 3D Parts ", 0.f, 2.f) == 0.f, "another table's prefix, case and padding ignored");
+   CHECK(SliderForPhone("CinemaGI on 3D parts", .2f, 1.f) == .2f, "never below the option's own minimum");
+   CHECK(SliderForPhone("LIGHT: CinemaGI output", .2f, 3.f) == 3.f, "CinemaGI output (the light on the playfield) -> unchanged");
+   CHECK(SliderForPhone("LIGHT: GI overall", 0.f, 1.f) == 1.f, "Rush's GI option -> unchanged");
+   CHECK(SliderForPhone("", 0.f, 1.f) == 1.f, "no name -> unchanged");
    int status = g_fail ? 1 : 0;
    printf("%s (%d failures)\n", g_fail ? "FAILURES" : "ALL PASS", g_fail);
    if (argc > 2)
