@@ -31,7 +31,7 @@ cd "external/ios-arm64/${BUILD_TYPE}"
 #
 # build SDL3, SDL3_image, SDL3_ttf#
 
-SDL3_EXPECTED_SHA="${SDL_SHA}-${SDL_IMAGE_SHA}-${SDL_TTF_SHA}_001-ios27orient"
+SDL3_EXPECTED_SHA="${SDL_SHA}-${SDL_IMAGE_SHA}-${SDL_TTF_SHA}_001-ios27orient-noduck"
 SDL3_FOUND_SHA="$([ -f SDL3/cache.txt ] && cat SDL3/cache.txt || echo "")"
 
 if [ "${SDL3_EXPECTED_SHA}" != "${SDL3_FOUND_SHA}" ]; then
@@ -48,6 +48,8 @@ if [ "${SDL3_EXPECTED_SHA}" != "${SDL3_FOUND_SHA}" ]; then
    # iOS 27 fixes to the window and display orientation (statusBarOrientation is always
    # unknown there; from upstream SDL, see the patch file).
    sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/sdl-ios27-orientation.patch" | patch -p1
+   # Other apps' sound keeps its volume while a table is open (see the patch file).
+   sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/sdl-ios-no-ducking.patch" | patch -p1
    cmake \
       -DSDL_SHARED=OFF \
       -DSDL_STATIC=ON \

@@ -1,0 +1,19 @@
+SDL's playback session asked iOS to turn other apps' sound down ("duck others") while a sound
+device is open. Music or a podcast went quiet as soon as a table loaded, whatever the table's own
+volume, and stayed quiet after the table closed: a closing device still counts itself as open, so
+the session is never let go. Without the option the two are simply mixed. The category stays
+playback, so a table is still heard with the phone on silent. Applied by platforms/ios-*/external.sh.
+
+diff -ru a/src/audio/coreaudio/SDL_coreaudio.m b/src/audio/coreaudio/SDL_coreaudio.m
+--- a/src/audio/coreaudio/SDL_coreaudio.m
++++ b/src/audio/coreaudio/SDL_coreaudio.m
+@@ -463,8 +463,7 @@
+             options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP |
+                        AVAudioSessionCategoryOptionAllowAirPlay;
+         }
+-        if (category == AVAudioSessionCategoryPlayback ||
+-            category == AVAudioSessionCategoryPlayAndRecord) {
++        if (category == AVAudioSessionCategoryPlayAndRecord) {
+             options |= AVAudioSessionCategoryOptionDuckOthers;
+         }
+ 
