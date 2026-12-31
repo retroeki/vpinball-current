@@ -1929,7 +1929,7 @@ std::shared_ptr<const BaseTexture> Texture::GetRawBitmap(bool resizeOnLowMem, un
          *static_cast<uint32_t*>(buffer->data()) = 0; // nothing to see
       }
       else
-         PLOGI << "Image '" << m_name << "' is drawn for the first time, read in " << (usec() - start) / 1000 << " ms";
+         PLOGI << "Image '" << m_name << "' was left out and is drawn now, read in " << (usec() - start) / 1000 << " ms";
       m_imageBuffer = buffer;
       UpdateOpaque();
       return buffer;
