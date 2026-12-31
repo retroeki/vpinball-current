@@ -24,6 +24,7 @@ using namespace std::string_literals;
 #include "Games.h"
 #include "ControllerSettings.h"
 #include "Controller.h"
+#include "Spike1Messages.h"
 
 namespace PinMAME {
 
@@ -233,6 +234,7 @@ static MsgPluginAPI libPinmameMsgApi;
 static std::atomic<unsigned int> libPinmameSession { 0 };
 static bool libPinmameAttached = false;
 static unsigned int onControllerGameEndId = 0;
+static bool IsSoundEnabled();
 
 struct LibPinmameDeferredCall
 {
@@ -263,11 +265,23 @@ void AttachLibPinmameMessages()
    if (libPinmameAttached || msgApi == nullptr)
       return;
    libPinmameAttached = true;
-   PinmameSetMsgAPI(&libPinmameMsgApi, endpointId);
+   if (IsSpike1LibInUse())
+   {
+      Spike1MessagesOpen(msgApi, endpointId, &IsSoundEnabled);
+      PinmameSetMsgAPI(Spike1MessagesApi(), endpointId);
+   }
+   else
+      PinmameSetMsgAPI(&libPinmameMsgApi, endpointId);
 }
 
 void DetachLibPinmameMessages()
 {
+   if (IsSpike1LibInUse())
+   {
+      // This library does it itself, at the start of its PinmameStop: only what it queued before that has to be dropped
+      Spike1MessagesGameStopping();
+      return;
+   }
    libPinmameSession++; // Whatever libpinmame queued for the game being stopped is stale from now on
    if (!libPinmameAttached || msgApi == nullptr)
       return;
@@ -276,6 +290,29 @@ void DetachLibPinmameMessages()
    // (Serum, VNI, DOF stop their threads), then the sources are unregistered and their removal broadcast (PUP, ScoreView, ...)
    msgApi->BroadcastMsg(endpointId, onControllerGameEndId, nullptr);
    PinmameSetMsgAPI(nullptr, 0);
+}
+
+void ReleaseLibPinmameMessages()
+{
+   libPinmameSession++;
+   libPinmameAttached = false;
+   if (IsSpike1LibInUse())
+      Spike1MessagesClose(); // The library keeps the API, which now leads nowhere: sound that a stopped game queued for the main thread still calls it
+   else
+      PinmameSetMsgAPI(nullptr, 0);
+}
+
+void UseMainPinmameLib()
+{
+   if (!IsSpike1LibInUse())
+      return;
+   if (PinmameIsRunning())
+   {
+      DetachLibPinmameMessages();
+      PinmameStop();
+   }
+   ReleaseLibPinmameMessages();
+   SetPinmameLib(MainPinmameLib());
 }
 
 // Host-side forced stop (subscribed in Load, unsubscribed in Unload). The host sends it when a table
@@ -459,6 +496,8 @@ static AudioUpdateMsg* audioSrc = nullptr;
 // Controller creation; flipped to false by GameSettings::SetValue when a table wants to silence
 // the ROM emulation (typically because it overlays its own MP3 music via PlayMusic).
 static bool g_runtimeSoundEnabled = true;
+
+static bool IsSoundEnabled() { return enableSoundProp_Val && g_runtimeSoundEnabled; }
 
 static void StopAudioStream()
 {
@@ -732,9 +771,8 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginLoad(const uint32_t sessionId, const Msg
 
 MSGPI_EXPORT void MSGPIAPI PinMAMEPluginUnload()
 {
-   libPinmameSession++;
-   libPinmameAttached = false;
-   PinmameSetMsgAPI(nullptr, 0);
+   UseMainPinmameLib();
+   ReleaseLibPinmameMessages();
 
    if (stopControllerSubscribed) {
       msgApi->UnsubscribeMsg(stopControllerMsgId, &OnStopControllerRequest);

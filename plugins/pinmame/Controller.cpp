@@ -9,9 +9,11 @@
 namespace PinMAME {
 
 Controller::Controller(const MsgPluginAPI* api, unsigned int endpointId, PinmameConfig& config)
-   : m_msgApi(api)
+   : m_config(config)
+   , m_msgApi(api)
    , m_endpointId(endpointId)
 {
+   UseMainPinmameLib(); // The previous table may have been a SPIKE 1 one
    PinmameSetConfig(&config);
    PinmameSetSoundMode(PINMAME_SOUND_MODE_DEFAULT);
    // PinmameSetDmdMode(PINMAME_DMD_MODE_RAW); // Unneeded as we use libpinmame controller messages
@@ -54,15 +56,58 @@ string Controller::GetVersion() const
    return string(szVersion);
 }
 
+const PinmameLib* Controller::FindPinmameLib(const string& name) const
+{
+   if (g_pinmame.GetGame(name.c_str(), nullptr, nullptr) != PINMAME_STATUS_GAME_NOT_FOUND)
+      return &g_pinmame;
+   if (IsSpike1LibInUse())
+      return MainPinmameLib().GetGame(name.c_str(), nullptr, nullptr) == PINMAME_STATUS_OK ? &MainPinmameLib() : nullptr;
+
+   string error;
+   const PinmameLib* const spike1 = Spike1PinmameLib(error);
+   if (spike1 == nullptr)
+   {
+      LOGE("'%s' is not a game of the main PinMAME library, and the one for SPIKE 1 games is not available: %s", name.c_str(), error.c_str());
+      return nullptr;
+   }
+   if (!m_spike1LibReady)
+   {
+      spike1->SetConfig(&m_config);
+      m_spike1LibReady = true;
+   }
+   return spike1->GetGame(name.c_str(), nullptr, nullptr) == PINMAME_STATUS_OK ? spike1 : nullptr;
+}
+
+void Controller::SwitchPinmameLib(const PinmameLib& lib)
+{
+   // The script may already have made these settings, on the other library
+   const int handleKeyboard = PinmameGetHandleKeyboard();
+   const int handleMechanics = PinmameGetHandleMechanics();
+   const uint32_t solMasks[] = { PinmameGetSolenoidMask(0), PinmameGetSolenoidMask(1), PinmameGetSolenoidMask(2) };
+
+   ReleaseLibPinmameMessages(); // Run attaches those of the new library
+   SetPinmameLib(lib);
+
+   PinmameSetConfig(&m_config);
+   PinmameSetHandleKeyboard(handleKeyboard);
+   PinmameSetHandleMechanics(handleMechanics);
+   for (int i = 0; i < 3; i++)
+      PinmameSetSolenoidMask(i, solMasks[i]);
+   LOGI("Using the %s PinMAME library", IsSpike1LibInUse() ? "SPIKE 1" : "main");
+}
+
 Game* Controller::GetGames(const string& name) const
 {
+   const PinmameLib* const lib = FindPinmameLib(name);
+   if (lib == nullptr)
+      return nullptr;
    struct GameCBData
    {
       const Controller* controller;
       Game* game;
    };
    GameCBData cbData { this, nullptr };
-   PinmameGetGame(name.c_str(), [](PinmameGame* pPinmameGame, void* const pUserData)
+   lib->GetGame(name.c_str(), [](PinmameGame* pPinmameGame, void* const pUserData)
       {
          GameCBData* pGame = static_cast<GameCBData*>(pUserData);
          pGame->game = new Game(const_cast<Controller*>(pGame->controller), *pPinmameGame);
@@ -75,6 +120,8 @@ void Controller::SetGameName(const string& name)
    m_szGameName = name;
    delete m_pPinmameGame;
    m_pPinmameGame = nullptr;
+   if (const PinmameLib* const lib = FindPinmameLib(name); lib != nullptr && lib != &g_pinmame && !PinmameIsRunning())
+      SwitchPinmameLib(*lib);
    PINMAME_STATUS status = PinmameGetGame(name.c_str(), [](PinmameGame* pPinmameGame, void* const pUserData) {
       Controller* me = static_cast<Controller*>(pUserData);
       me->m_pPinmameGame = new PinmameGame();
@@ -277,7 +324,8 @@ void Controller::UpdateDmdSrc()
       m_msgApi->BroadcastMsg(m_endpointId, m_getDmdSrcMsgId, &getSrcMsg);
       for (const DisplaySrcId& src : displaySources)
       {
-         if (src.id.endpointId == m_endpointId && src.width >= largest)
+         // A SPIKE 1 game also has a small LCD on the playfield, wider than its DMD
+         if (src.id.endpointId == m_endpointId && src.width >= largest && (src.hardware & CTLPI_DISPLAY_HARDWARE_FAMILY_MASK) != CTLPI_DISPLAY_HARDWARE_LCD_DISPLAY)
          {
             m_defaultDmd = src;
             largest = src.width;

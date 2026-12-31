@@ -8,6 +8,8 @@ set(CMAKE_C_STANDARD 99)
 set(PINMAME_PLUGIN_SOURCES
    plugins/pinmame/common.cpp
    plugins/pinmame/PinMAMEPlugin.cpp
+   plugins/pinmame/PinmameLib.cpp
+   plugins/pinmame/Spike1Messages.cpp
    plugins/pinmame/Controller.cpp
    plugins/pinmame/ControllerSettings.cpp
    plugins/pinmame/Game.cpp
@@ -18,6 +20,8 @@ set(PINMAME_PLUGIN_SOURCES
    plugins/pinmame/Settings.cpp
 
    plugins/pinmame/common.h
+   plugins/pinmame/PinmameLib.h
+   plugins/pinmame/Spike1Messages.h
    plugins/pinmame/Controller.h
    plugins/pinmame/ControllerSettings.h
    plugins/pinmame/Game.h

@@ -470,7 +470,9 @@ ResURIResolver::DisplayState ResURIResolver::GetDisplayState(const string &link)
                if (filteredOut)
                   continue;
             }
-            const unsigned int sSize = source.width * source.height;
+            // An LCD next to the DMD has more pixels, but does not show the scores: take it only if there is nothing else
+            const bool isLcd = (source.hardware & CTLPI_DISPLAY_HARDWARE_FAMILY_MASK) == CTLPI_DISPLAY_HARDWARE_LCD_DISPLAY;
+            const unsigned int sSize = isLcd ? 0 : source.width * source.height;
             if (
                // Priority 1: Find at least one display if any (size > 0)
                displaySource == nullptr

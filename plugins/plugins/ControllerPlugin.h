@@ -182,6 +182,9 @@ typedef struct GetDevSrcMsg
 // skips sources of this family when matching DMD visuals so real segment
 // rendering keeps priority; DMDUtil streams them like any other source.
 #define CTLPI_DISPLAY_HARDWARE_SEG_RENDER         0x00040000
+// An LCD on the playfield next to the DMD (Stern SPIKE 1, 160x128): never the display that shows the scores.
+// The same value as in VPX 10.9.
+#define CTLPI_DISPLAY_HARDWARE_LCD_DISPLAY        0x00050000
 
 
 typedef struct DisplayFrame

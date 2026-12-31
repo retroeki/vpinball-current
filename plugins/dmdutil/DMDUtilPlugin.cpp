@@ -371,25 +371,17 @@ static void RescanSources(const bool quiet)
 
    bool foundDMD = false;
 
-   // Select the largest color display
-   for (unsigned int i = 0; i < getSrcMsg.count; i++) {
-      if (getSrcMsg.entries[i].frameFormat != CTLPI_DISPLAY_FORMAT_LUM32F) {
-          if (getSrcMsg.entries[i].width > newDmdId.width) {
-              newDmdId = getSrcMsg.entries[i];
-              foundDMD = true;
-          }
-      }
-   }
-
-   // Defaults to the largest monochrome display
-   if (!foundDMD) {
-      for (unsigned int i = 0; i < getSrcMsg.count; i++) {
-         if (getSrcMsg.entries[i].frameFormat == CTLPI_DISPLAY_FORMAT_LUM32F) {
-             if (getSrcMsg.entries[i].width > newDmdId.width) {
-               newDmdId = getSrcMsg.entries[i];
-               foundDMD = true;
-            }
+   // Select the largest color display, else the largest monochrome one. An LCD next to a DMD (SPIKE 1) does not show the
+   // scores: take it only if there is nothing else
+   for (const bool isLcd : { false, true }) {
+      for (const bool isColor : { true, false }) {
+         for (unsigned int i = 0; i < getSrcMsg.count && !foundDMD; i++) {
+            const DisplaySrcId& src = getSrcMsg.entries[i];
+            if (isLcd == ((src.hardware & CTLPI_DISPLAY_HARDWARE_FAMILY_MASK) == CTLPI_DISPLAY_HARDWARE_LCD_DISPLAY)
+               && isColor == (src.frameFormat != CTLPI_DISPLAY_FORMAT_LUM32F) && src.width > newDmdId.width)
+               newDmdId = src;
          }
+         foundDMD = newDmdId.width > 0;
       }
    }
 

@@ -80,10 +80,13 @@ static void Fire(const char* ns, const char* name)
 static const void* framePtr = nullptr;
 static DisplayFrame CaseFrame(const CtlResId) { return { 7, framePtr }; }
 
+// A second display of the game, before the one of the case: none unless a case sets it
+static std::vector<DisplaySrcId> otherDisplays;
+
 static std::vector<DMDUtil::SentFrame> Play(const unsigned int format, const unsigned int w, const unsigned int h, const void* frame)
 {
    DMDUtil::sent.clear();
-   published.clear();
+   published = otherDisplays;
    framePtr = frame;
    if (w > 0)
    {
@@ -204,6 +207,24 @@ int main()
       std::vector<float> lum(128 * 32, 1.f);
       const auto s = Play(CTLPI_DISPLAY_FORMAT_LUM32F, 128, 32, lum.data());
       Check(s.size() == 1 && s[0].width == 128 && s[0].height == 32 && Is(s[0], 0, 0, 255, 140, 0) && Is(s[0], 127, 31, 255, 140, 0), "monochrome DMD 128x32: unchanged");
+   }
+   {
+      // SPIKE 1 (Ghostbusters): a small LCD on the playfield, in colour and wider than the DMD, which has the scores
+      static const std::vector<uint8_t> lcdPixels(160 * 128 * 3, 77);
+      DisplaySrcId lcd = {};
+      lcd.id = { { 5, 1 } };
+      lcd.width = 160;
+      lcd.height = 128;
+      lcd.hardware = CTLPI_DISPLAY_HARDWARE_LCD_DISPLAY;
+      lcd.frameFormat = CTLPI_DISPLAY_FORMAT_SRGB888;
+      lcd.GetRenderFrame = [](const CtlResId) -> DisplayFrame { return { 3, lcdPixels.data() }; };
+      otherDisplays = { lcd };
+      std::vector<float> lum(128 * 32, 1.f);
+      auto s = Play(CTLPI_DISPLAY_FORMAT_LUM32F, 128, 32, lum.data());
+      Check(s.size() == 1 && s[0].width == 128 && s[0].height == 32 && Is(s[0], 0, 0, 255, 140, 0), "SPIKE 1, a DMD and an LCD: the DMD is sent");
+      s = Play(0, 0, 0, nullptr);
+      Check(s.size() == 1 && Is(s[0], s[0].width / 2, 0, 77, 77, 77), "an LCD alone is sent");
+      otherDisplays.clear();
    }
    {
       // Score reels, 1000x100, white: 256x25 as before

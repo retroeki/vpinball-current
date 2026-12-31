@@ -12,7 +12,8 @@ using std::string;
 #include <vector>
 using std::vector;
 
-#include "libpinmame.h"
+// libpinmame.h, with its functions going to the library that has the game
+#include "PinmameLib.h"
 
 // Shared logging
 #include "plugins/LoggingPlugin.h"

@@ -18,6 +18,10 @@ class Game;
 // is still valid: libpinmame would only release them later, from the main thread, after the machine has freed its display buffers.
 void AttachLibPinmameMessages();
 void DetachLibPinmameMessages();
+// Takes the host's message API from the library in use, which must not be running a game: before another one is used, or none
+void ReleaseLibPinmameMessages();
+// Back to the linked libpinmame, stopping a game that the SPIKE 1 library still runs
+void UseMainPinmameLib();
 
 class Controller final
 {
@@ -176,6 +180,12 @@ public:
    void SetCheat(int cheat) { m_cheat = cheat; }
 
 private:
+   // The library that has this game: the one in use if it does, else the other one. Null if neither does
+   const PinmameLib* FindPinmameLib(const string& name) const;
+   void SwitchPinmameLib(const PinmameLib& lib);
+   const PinmameConfig m_config;
+   mutable bool m_spike1LibReady = false; // The SPIKE 1 library is loaded and has m_config
+
    string m_vpmPath;
    string m_szGameName;
    PinmameGame* m_pPinmameGame = nullptr;
