@@ -635,6 +635,7 @@ public:
    float m_fOverrideMaxSlope;
 
    bool m_overridePhysicsFlipper = false;
+   bool m_physics109 = false; // the table is made for the physics of Visual Pinball 10.9 (tag PHPR)
 
    unsigned int m_PhysicsMaxLoops;
 

@@ -61,6 +61,8 @@ run "image sizes after a memory kill" \
    sh -c "g++ -std=c++20 -Isrc tests/test-image-fit.cpp -o $OUT/tif && $OUT/tif tests/imagefit/large-vr-mod.txt"
 run "images not drawn for some games" \
    sh -c "g++ -std=c++20 -Isrc -Ithird-party/include tests/test-drawn-images.cpp third-party/include/tinyxml2/tinyxml2.cpp -o $OUT/tdi && $OUT/tdi"
+run "one-way gates of 10.9 tables" \
+   sh -c "g++ -std=c++20 -Isrc tests/test-gate-reach.cpp -o $OUT/tgr && $OUT/tgr"
 run "images of a table that loads" \
    sh -c "g++ -std=c++20 -O1 -g -fsanitize=address -Isrc tests/test-pending-uploads.cpp -pthread -o $OUT/tpu && $OUT/tpu"
 run "External DMD: large displays fit" \

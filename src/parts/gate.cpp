@@ -2,6 +2,7 @@
 
 #include "core/stdafx.h"
 #include "utils/objloader.h"
+#include "physics/GateReach.h"
 #include "meshes/gateBracketMesh.h"
 #include "meshes/gateWireMesh.h"
 #include "meshes/gateLongPlateMesh.h"
@@ -305,9 +306,8 @@ void Gate::PhysicSetup(PhysicsEngine* physics, const bool isUI)
       const float radangle = ANGTORAD(m_d.m_rotation);
       const Vertex2D tangent(cosf(radangle), sinf(radangle));
 
-      const Vertex2D rgv[2] = { // oversize by the ball's radius to prevent the ball from clipping through
-         m_d.m_vCenter + (halflength + (float)PHYS_SKIN) * tangent, m_d.m_vCenter - (halflength + (float)PHYS_SKIN) * tangent
-      };
+      const float reach = OneWayGateReach(m_d.m_type, m_d.m_length, m_ptable->m_physics109); // with the ball's radius, to prevent the ball from clipping through
+      const Vertex2D rgv[2] = { m_d.m_vCenter + reach * tangent, m_d.m_vCenter - reach * tangent };
 
       if (!m_d.m_twoWay)
       {

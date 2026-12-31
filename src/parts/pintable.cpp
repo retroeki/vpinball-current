@@ -787,6 +787,7 @@ PinTable* PinTable::CopyForPlay()
    dst->m_bottom = src->m_bottom;
    dst->m_overridePhysics = src->m_overridePhysics;
    dst->m_overridePhysicsFlipper = src->m_overridePhysicsFlipper;
+   dst->m_physics109 = src->m_physics109;
    dst->m_Gravity = src->m_Gravity;
    dst->m_friction = src->m_friction;
    dst->m_elasticity = src->m_elasticity;
@@ -2553,6 +2554,13 @@ bool PinTable::LoadToken(const int id, BiffReader * const pbr)
    case FID(EFSS): { pbr->GetBool(m_isFSSViewModeEnabled); UpdateCurrentBGSet(); break; }
    //case FID(VERS): pbr->GetString(szVersion); break;
    case FID(ORRP): pbr->GetInt(m_overridePhysics); break;
+   case FID(PHPR): // the physics the table is made for: 0 as 10.8, 1 as 10.9 (only the width of one-way gates here, see GateReach.h)
+   {
+      int profile = 0;
+      pbr->GetInt(profile);
+      m_physics109 = profile == 1;
+      break;
+   }
    case FID(ORPF): pbr->GetBool(m_overridePhysicsFlipper); break;
    case FID(GAVT): pbr->GetFloat(m_Gravity); break;
    case FID(FRCT): pbr->GetFloat(m_friction); break;
