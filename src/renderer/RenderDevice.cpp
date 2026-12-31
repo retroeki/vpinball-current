@@ -2538,7 +2538,7 @@ void RenderDevice::UploadAndSetSMAATextures()
 
 void RenderDevice::UploadTexture(ITexManCacheable* texture, const bool linearRGB)
 {
-   std::shared_ptr<Sampler> sampler = m_texMan.LoadTexture(texture, linearRGB);
+   std::shared_ptr<Sampler> sampler = m_texMan.LoadTexture(texture, linearRGB, false);
    #if defined(ENABLE_BGFX)
    // BGFX dispatch operations to the render thread, so the texture manager does not actually loads data to the GPU nor perform mipmap generation
    m_frameMutex.lock();

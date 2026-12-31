@@ -6,7 +6,7 @@
 #include "RenderDevice.h"
 #include "Texture.h"
 
-std::shared_ptr<Sampler> TextureManager::LoadTexture(ITexManCacheable* const memtex, const bool force_linear_rgb)
+std::shared_ptr<Sampler> TextureManager::LoadTexture(ITexManCacheable* const memtex, const bool force_linear_rgb, const bool forDrawing)
 {
    const uint64_t hash = memtex->GetLiveHash();
    const Iter it = m_map.find(hash);
@@ -14,6 +14,7 @@ std::shared_ptr<Sampler> TextureManager::LoadTexture(ITexManCacheable* const mem
    {
       MapEntry entry;
       entry.tex = memtex;
+      entry.drawn = forDrawing;
       std::shared_ptr<Sampler>& sampler = force_linear_rgb ? entry.linearSampler : entry.sampler;
       sampler = std::make_shared<Sampler>(&m_rd, memtex->GetName(), memtex->GetRawBitmap(false, 0), force_linear_rgb);
       m_map[hash] = entry;
@@ -22,6 +23,7 @@ std::shared_ptr<Sampler> TextureManager::LoadTexture(ITexManCacheable* const mem
    else
    {
       MapEntry& entry = it->second;
+      entry.drawn |= forDrawing;
       if (entry.tex != memtex)
       {
          PLOGE << "Texture cache key collision: '" << memtex->GetName() << "' shares key " << hash << " with '"
@@ -92,6 +94,12 @@ bool TextureManager::IsLinearRGB(ITexManCacheable* memtex) const
 {
    const CIter it = m_map.find(memtex->GetLiveHash());
    return it == m_map.end() ? false : (it->second.linearSampler != nullptr);
+}
+
+bool TextureManager::IsDrawn(ITexManCacheable* memtex) const
+{
+   const CIter it = m_map.find(memtex->GetLiveHash());
+   return it != m_map.end() && it->second.drawn;
 }
 
 void TextureManager::SetDirty(ITexManCacheable* memtex)

@@ -1,5 +1,5 @@
-// How large a table's images get on Android after Android ended it for memory (src/core/ImageFit.h), with the real images of a
-// table that has 2298 of them. What is expected comes from the phone and from the images themselves, not from the code.
+// How large a table's images get on Android after Android ended it for memory, and on an iPhone (src/core/ImageFit.h), with the
+// real images of a table that has 2298 of them. What is expected comes from the phone and from the images themselves, not from the code.
 //
 //    g++ -std=c++20 -Isrc tests/test-image-fit.cpp -o /tmp/tif && /tmp/tif tests/imagefit/large-vr-mod.txt
 #include "core/ImageFit.h"
@@ -20,7 +20,7 @@ int main(int argc, char** argv)
 {
    using namespace ImageFit;
    constexpr size_t MB = (size_t)1 << 20;
-   std::vector<Image> all, drawn;
+   std::vector<Image> all, drawn, others;
    std::ifstream file(argv[1]);
    for (std::string line; std::getline(file, line);)
    {
@@ -30,8 +30,7 @@ int main(int argc, char** argv)
          continue;
       const Image image { (unsigned)width, (unsigned)height, false, isArt != 0 };
       all.insert(all.end(), count, image);
-      if (isDrawn)
-         drawn.insert(drawn.end(), count, image);
+      (isDrawn ? drawn : others).insert((isDrawn ? drawn : others).end(), count, image);
    }
    check(all.size() == 2298 && drawn.size() == 584, "the table's images are read");
 
@@ -58,6 +57,20 @@ int main(int argc, char** argv)
    check(Choose(drawn, 0, 2, 0, 0).dim == 1024 && Choose(drawn, 0, 2, 0, 0).artDim == 0, "no cap set: only the step's own");
    check(Bytes({ 1803, 4446, false, true }, 512) == (size_t)207 * 512 * 4 * 4 / 3, "207 x 512 at 512, as the phone's log said");
    check(Bytes({ 1803, 4446, false, true }, 2048) == (size_t)830 * 2048 * 4 * 4 / 3, "830 x 2048 at 2048, as the phone's log said");
+
+   // An iPhone 16e told 4032 to 4059 MB when it loaded this table; 1100 MB are kept for the rest of it (player.cpp)
+   {
+      const Sizes sizes = Choose(all, 4032 * MB, 0, 1536, 4096, 1100 * MB);
+      check(sizes.dim == 768 && sizes.artDim == 4096, "iPhone, first game: all images, and the playfield is as sharp as it gets");
+   }
+   {
+      const size_t room = RoomFor(others);
+      check(room / MB > 200 && room / MB < 300, "room for images drawn for the first time: " + std::to_string(room / MB) + " MB");
+      const Sizes sizes = Choose(drawn, 4032 * MB, 0, 1536, 4096, 1100 * MB + room);
+      check(sizes.dim == 1536 && sizes.artDim == 4096, "iPhone, later games: nothing is made smaller, " + std::to_string(sizes.bytes / MB) + " MB");
+      const Sizes small = Choose(drawn, 2200 * MB, 0, 1536, 4096, 1100 * MB + room);
+      check(small.dim == 512 && small.artDim >= 2048, "an iPhone with half of that: the playfield stays sharp");
+   }
 
    printf(failures ? "%d FAILED\n" : "ALL PASS (%d failures)\n", failures);
    return failures != 0;

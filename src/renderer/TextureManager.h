@@ -23,13 +23,15 @@ public:
 
    void AddPlaceHolder(ITexManCacheable* memtex);
    void AddPendingUpload(ITexManCacheable* memtex);
-   std::shared_ptr<Sampler> LoadTexture(ITexManCacheable* const memtex, const bool force_linear_rgb);
+   // forDrawing: false when it only is put in the GPU's memory ahead of time, see IsDrawn
+   std::shared_ptr<Sampler> LoadTexture(ITexManCacheable* const memtex, const bool force_linear_rgb, const bool forDrawing = true);
    void SetDirty(ITexManCacheable* memtex);
    void UnloadTexture(ITexManCacheable* memtex);
    void UnloadAll();
 
    vector<ITexManCacheable*> GetLoadedTextures() const;
    bool IsLinearRGB(ITexManCacheable* memtex) const;
+   bool IsDrawn(ITexManCacheable* memtex) const; // Whether something was drawn with it, and not only loaded
 
 private:
    struct MapEntry
@@ -39,6 +41,7 @@ private:
       ITexManCacheable* tex = nullptr;
       bool isPlaceHolder = false;
       bool dirty = false;
+      bool drawn = false;
       std::shared_ptr<const class BaseTexture> pendingUpload;
    };
    RenderDevice& m_rd;

@@ -7,8 +7,9 @@
 #include <iterator>
 #include <vector>
 
-// How large the images of a table can be on Android, once Android has ended that table for memory while it loaded
-// (Player/TexFitStep, set by the app). Apart from the player, so that it can be tested on a computer.
+// How large the images of a table can be on a phone. Android: once it has ended that table for memory while it loaded
+// (Player/TexFitStep, set by the app). iPhone: for each table, from what iOS says the app may still use. Apart from the
+// player, so that it can be tested on a computer.
 namespace ImageFit
 {
 
@@ -31,7 +32,7 @@ struct Sizes
 constexpr unsigned int kSmallestArt = 2048;
 constexpr unsigned int kSmallest = 512;
 
-// What comes on top of the images. Measured on a Z Flip5 with Godzilla (Stern 2021), Dec 2026: up to 1670 MB of GPU memory
+// What comes on top of the images on Android. Measured on a Z Flip5 with a table of 2298 images, Dec 2026: up to 1670 MB of GPU memory
 // with about 640 MB of images, and 719 MB for the game's own machine.
 constexpr size_t kReserve = (size_t)1750 << 20;
 
@@ -47,8 +48,18 @@ inline size_t Bytes(const Image& image, const unsigned int dim)
    return w * h * (image.hdr ? 8 : 4) * 4 / 3;
 }
 
+// Room for images that are drawn for the first time, and so were not loaded: a quarter of them, at their smallest
+inline size_t RoomFor(const std::vector<Image>& notLoaded)
+{
+   size_t bytes = 0;
+   for (const Image& image : notLoaded)
+      bytes += Bytes(image, image.art ? kSmallestArt : kSmallest);
+   return bytes / 4;
+}
+
 // images: those that will be loaded. maxDim, maxArtDim: as they are set for all tables. available: 0 when it is not known.
-inline Sizes Choose(const std::vector<Image>& images, const size_t available, const int firstStep, const unsigned int maxDim, const unsigned int maxArtDim)
+// reserve: what has to be left when they are loaded.
+inline Sizes Choose(const std::vector<Image>& images, const size_t available, const int firstStep, const unsigned int maxDim, const unsigned int maxArtDim, const size_t reserve = kReserve)
 {
    constexpr struct
    {
@@ -61,7 +72,7 @@ inline Sizes Choose(const std::vector<Image>& images, const size_t available, co
       Sizes sizes { smaller(steps[i].dim, maxDim), smaller(steps[i].artDim, maxArtDim), 0 };
       for (const Image& image : images)
          sizes.bytes += Bytes(image, image.art ? sizes.artDim : sizes.dim);
-      if (i == last || available == 0 || sizes.bytes + kReserve <= available)
+      if (i == last || available == 0 || sizes.bytes + reserve <= available)
          return sizes;
    }
 }
