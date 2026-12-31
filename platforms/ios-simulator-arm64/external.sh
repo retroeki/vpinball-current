@@ -149,7 +149,7 @@ fi
 # build bgfx
 #
 
-BGFX_EXPECTED_SHA="${BGFX_CMAKE_VERSION}-${BGFX_PATCH_SHA}-mtlresize"
+BGFX_EXPECTED_SHA="${BGFX_CMAKE_VERSION}-${BGFX_PATCH_SHA}-mtlresize-mtlindex"
 BGFX_FOUND_SHA="$([ -f bgfx/cache.txt ] && cat bgfx/cache.txt || echo "")"
 
 if [ "${BGFX_EXPECTED_SHA}" != "${BGFX_FOUND_SHA}" ]; then
@@ -173,6 +173,7 @@ if [ "${BGFX_EXPECTED_SHA}" != "${BGFX_FOUND_SHA}" ]; then
    rm -rf bgfx
    mv ../bgfx-${BGFX_PATCH_SHA} bgfx
    sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/bgfx-mtl-resize.patch" | patch -p1 -d bgfx
+   sed -n '/^--- a\//,$p' "${VPX_ROOT}/patches/bgfx-mtl-index-update.patch" | patch -p1 -d bgfx
    cmake -S. \
       -DBGFX_BUILD_EXAMPLES=OFF \
       -DBGFX_BUILD_TOOLS=OFF \
