@@ -76,6 +76,7 @@ static size_t getAvailableMemoryMB() {
 #include "plugins/VPXPlugin.h"
 #include "core/VPXPluginAPIImpl.h"
 #include "core/ReelDmd.h"
+#include "core/DrawnImages.h"
 #include "core/ImageFit.h"
 #include "parts/dispreel.h"
 #include <set>
@@ -494,7 +495,8 @@ namespace
 // Images a table was never seen to draw. A mod often carries a second set of artwork, a VR room, a cabinet: of one with 2298
 // images 584 were ever drawn, after some ten games; the others took 1 GB of the 1.7 at 512. The list of images drawn is saved
 // when a table closes (CacheMode), so the first game has all of them. A phone that can not hold them all leaves out the
-// others. One that is drawn after all is read from the table's file at that moment, and is on the list from then on.
+// others, and those not drawn for some games (DrawnImages.h). One that is drawn after all is read from the table's file at
+// that moment, and is loaded again from the next game on.
 // On an iPhone 16e the second game of that table loaded 162 images instead of all: 10 s instead of 47, 0.3 GB instead of 2.9.
 // ---------------------------------------------------------------------------------------------------------------------
 namespace
@@ -550,14 +552,10 @@ namespace
 }
 
 // Those that can be left out; none without a list of the ones drawn
-static vector<Texture*> SelectNeverDrawn(PinTable* const table, const tinyxml2::XMLElement* const drawnBefore)
+static vector<Texture*> SelectNotDrawnLately(PinTable* const table, const tinyxml2::XMLElement* const drawnBefore)
 {
    vector<Texture*> neverDrawn;
-   ankerl::unordered_dense::set<string> drawn;
-   if (drawnBefore)
-      for (auto node = drawnBefore->FirstChildElement("texture"); node != nullptr; node = node->NextSiblingElement())
-         if (const char* const name = node->GetText(); name != nullptr)
-            drawn.insert(name);
+   const std::unordered_set<string> drawn = DrawnImages::DrawnLately(drawnBefore);
    if (drawn.empty())
       return neverDrawn;
    // Read again and again (the score's reels, see ReelDmd) or by others than the renderer
@@ -627,7 +625,7 @@ static TextureFit FitTexturesToMemory(PinTable* const table, const unsigned int 
    // As long as all of them fit as they are, none is left out: one that is drawn for the first time would hold up the game
    vector<Texture*> neverDrawn;
    if (firstStep > 0 || whole + reserve() > available)
-      neverDrawn = SelectNeverDrawn(table, drawnBefore);
+      neverDrawn = SelectNotDrawnLately(table, drawnBefore);
    const ankerl::unordered_dense::set<const Texture*> leftOut(neverDrawn.begin(), neverDrawn.end());
    vector<::ImageFit::Image> images, notLoaded;
    for (const Texture* const tex : table->m_vimage)
@@ -643,7 +641,7 @@ static TextureFit FitTexturesToMemory(PinTable* const table, const unsigned int 
    fit.maxTexDim = sizes.dim;
    fit.playfieldMaxTexDim = sizes.artDim == 0 ? 16384 : sizes.artDim;
    SetAside(table, neverDrawn, fit, playfieldClassImages);
-   PLOGI << "Images: " << images.size() << " uploaded one by one, " << neverDrawn.size() << " never drawn and left out; ~" << (sizes.bytes >> 20) << " MB at " << fit.maxTexDim << " (playfield "
+   PLOGI << "Images: " << images.size() << " uploaded one by one, " << neverDrawn.size() << " not drawn lately and left out; ~" << (sizes.bytes >> 20) << " MB at " << fit.maxTexDim << " (playfield "
          << fit.playfieldMaxTexDim << ")" << (firstStep > 0 ? ", first step " + std::to_string(firstStep) : ""s);
    return fit;
 }
@@ -674,7 +672,7 @@ static TextureFit FitTexturesToMemory(PinTable* const table, const unsigned int 
    // Chosen by the least they get, and whatever that takes: what they get in the end is part of the choice below
    playfieldClassImages = SelectPlayfieldClassImages(table, ::ImageFit::kSmallest, artMaxTexDim == 0 ? ::ImageFit::kSmallestArt : min(artMaxTexDim, ::ImageFit::kSmallestArt), true);
 
-   const vector<Texture*> notDrawn = SelectNeverDrawn(table, drawnBefore);
+   const vector<Texture*> notDrawn = SelectNotDrawnLately(table, drawnBefore);
    const ankerl::unordered_dense::set<const Texture*> leftOut(notDrawn.begin(), notDrawn.end());
    size_t available = AvailableMemory();
    if (available != 0)
@@ -689,7 +687,7 @@ static TextureFit FitTexturesToMemory(PinTable* const table, const unsigned int 
    fit.maxTexDim = sizes.dim;
    fit.playfieldMaxTexDim = sizes.artDim == 0 ? 16384 : sizes.artDim;
    SetAside(table, notDrawn, fit, playfieldClassImages);
-   PLOGI << "Images: " << images.size() << " of " << table->m_vimage.size() << " loaded, the others were never drawn; ~" << (sizes.bytes >> 20) << " MB at " << fit.maxTexDim << " (playfield "
+   PLOGI << "Images: " << images.size() << " of " << table->m_vimage.size() << " loaded, the others were not drawn lately; ~" << (sizes.bytes >> 20) << " MB at " << fit.maxTexDim << " (playfield "
          << fit.playfieldMaxTexDim << "), first step " << firstStep << ", " << (available >> 20) << " MB of memory left";
    return fit;
 }
