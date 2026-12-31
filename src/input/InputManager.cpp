@@ -814,7 +814,7 @@ void InputManager::CreateInputActions()
          {
             if (g_pplayer->m_liveUI->IsInGameUIOpened())
                return;
-            if (g_versus && g_versus->Holds(action.GetActionId(), isPressed)) // the match has not begun yet
+            if (g_versus && g_versus->Holds(action.GetActionId(), isPressed, false)) // the match has not begun yet
                return;
             CComVariant rgvar[1] = { CComVariant(0x10000 | static_cast<int>(action.GetActionId())) };
             DISPPARAMS dispparams = { rgvar, nullptr, 1, 0 };
@@ -839,6 +839,8 @@ void InputManager::CreateInputActions()
                m_leftkey_down_frame = g_pplayer->m_overall_frames;
             }
             unsigned int id = action.GetActionId();
+            if (g_versus && g_versus->Holds(id, isPressed, true)) // the flippers are being photographed
+               return;
             if (g_versus) // an attack from the other player can swap left and right
             {
                const unsigned int other = id == m_leftFlipperActionId ? m_rightFlipperActionId

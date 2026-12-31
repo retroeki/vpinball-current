@@ -211,11 +211,22 @@ static Controller* StartTable(const string& game)
    return c;
 }
 
+// The scores and the ball in play, as a match against another player asks for them (VersusLink::ReadGameScores)
+static PinMAMEScores AskScores()
+{
+   PinMAMEScores q {};
+   const unsigned int id = host->GetMsgID("VPINBALL", "GET_SCORES");
+   host->BroadcastMsg(hostId, id, &q);
+   host->ReleaseMsgID(id);
+   return q;
+}
+
 static void PlayMainGame(ResURIResolver& resolver, const string& game, const string& tag)
 {
    printf("---- %s, %s\n", tag.c_str(), game.c_str());
    Controller* const c = StartTable(game);
    Check(!IsSpike1LibInUse(), game + ": libpinmame has it");
+   Check(AskScores().count == 0, game + ": no scores to ask for, as the app reads its memory");
    Seen seen;
    Play(c, 6., seen);
    Check(!events.empty() && events.back() != "end" && std::find(events.begin(), events.end(), "start " + game) != events.end(), game + ": game start sent (" + Join(events) + ')');
@@ -226,6 +237,71 @@ static void PlayMainGame(ResURIResolver& resolver, const string& game, const str
    c->Stop();
    Check(events.back() != "displays 1" && displays.empty(), game + ": displays gone after the stop (" + Join(events) + ')');
    c->Release();
+}
+
+// A whole game of Ghostbusters after its start, with the balls that the trough gives and gets back. What the display shows was
+// compared by eye with these numbers (2026-12-31): the same score and the same ball at each step
+static void PlayToTheEnd(Controller* c, const string& game, Seen& seen)
+{
+   int trough = 6, last = 1;
+   bool coil = false;
+   double lane = 0.; // how long the ball still lies in the shooter lane
+   vector<int> order { 1 };
+   int64_t score = 0;
+   bool rises = true;
+   const auto fill = [&]() { for (int i = 0; i < 6; i++) c->SetSwitch(20 - i, i < trough); };
+   const auto step = [&](double secs)
+   {
+      for (; secs > 0.; secs -= 0.02)
+      {
+         Play(c, 0.02, seen);
+         const bool on = c->GetSolenoid(1) != 0;
+         if (on && !coil && trough > 0)
+         {
+            trough--;
+            fill();
+            c->SetSwitch(21, true);
+            Play(c, 0.03, seen);
+            c->SetSwitch(21, false);
+            c->SetSwitch(23, true);
+            lane = 1.;
+         }
+         coil = on;
+         if (lane > 0. && (lane -= 0.02) <= 0.)
+            c->SetSwitch(23, false);
+         const PinMAMEScores q = AskScores();
+         rises &= q.scores[0] >= score;
+         score = q.scores[0];
+         if (q.ball != last)
+            order.push_back(last = q.ball);
+      }
+   };
+   trough = 5; // The first ball was served by the start
+   fill();
+   const auto t0 = std::chrono::steady_clock::now();
+   while (last != 0 && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(110))
+   {
+      for (const int sw : { 7, 8, 2, 4, 52, 57, 7, 58, 8, 31 })
+      {
+         c->SetSwitch(sw, true);
+         step(0.08);
+         c->SetSwitch(sw, false);
+         step(0.12);
+      }
+      if (trough < 6 && lane <= 0.)
+      {
+         trough = 6;
+         fill();
+      }
+      step(5.);
+   }
+   string balls;
+   for (const int b : order)
+      balls += ' ' + std::to_string(b);
+   Check(order == vector<int> { 1, 2, 3, 0 }, game + ": balls 1, 2, 3, then none (" + balls + " )");
+   Check(rises && score > 100000, game + ": the score rises to the end (" + std::to_string(score) + ')');
+   step(2.);
+   Check(AskScores().ball == 0 && AskScores().scores[0] == score, game + ": after the game no ball, and the score stays");
 }
 
 static void PlaySpike1Game(ResURIResolver& resolver, const string& game)
@@ -265,6 +341,8 @@ static void PlaySpike1Game(ResURIResolver& resolver, const string& game)
    Check(seen.lit[0], game + ": the DMD shows a picture (" + std::to_string(seen.frames.size()) + " frames in " + std::to_string(wait) + " s)");
    Check(seen.lit[1], game + ": the LCD shows a picture");
 
+   Check(AskScores().count == 4 && AskScores().ball == 0, game + ": before a game four scores (the first " + std::to_string(AskScores().scores[0]) + ", from the last game) and no ball");
+
    // Coins, start, plunge, flippers
    const auto press = [&](const int sw, const double hold = 0.1) { c->SetSwitch(sw, true); Play(c, hold, seen); c->SetSwitch(sw, false); Play(c, 0.4, seen); };
    for (int i = 0; i < 4; i++)
@@ -296,6 +374,8 @@ static void PlaySpike1Game(ResURIResolver& resolver, const string& game)
       sols += ' ' + std::to_string(s);
    Check(seen.solenoids.contains(1) && seen.solenoids.contains(33), game + ": serves a ball, coils" + sols);
    Check(seen.lamps.size() > 100, game + ": " + std::to_string(seen.lamps.size()) + " lamps moved");
+
+   Check(AskScores().ball == 1, game + ": started, ball " + std::to_string(AskScores().ball));
 
    // Backglasses, PUP and DOF read the devices
    Check(devices.size() == 1 && inputs.size() == 1, game + ": one block of devices, one of inputs");
@@ -340,6 +420,9 @@ static void PlaySpike1Game(ResURIResolver& resolver, const string& game)
    Check(audioFrames == muted, game + ": silent when the table asks for it");
    SetRuntimeSoundEnabled(true);
    Play(c, 0.5, seen);
+
+   if (game.starts_with("gbust"))
+      PlayToTheEnd(c, game, seen);
 
    // Stop while other threads read the states
    std::atomic<bool> reading { true };
@@ -396,6 +479,7 @@ static void PlaySpike1Game(ResURIResolver& resolver, const string& game)
    host->BroadcastMsg(hostId, stopId, nullptr);
    host->ReleaseMsgID(stopId);
    Check(!c->GetRunning() && displays.empty(), game + ": stopped by the host");
+   Check(AskScores().count == 0, game + ": no scores once stopped");
    c->Release();
 }
 

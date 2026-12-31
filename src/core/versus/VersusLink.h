@@ -38,7 +38,11 @@ public:
    };
 
    // Any thread
-   static void Configure(bool on) { s_on.store(on); }
+   static void Configure(bool on)
+   {
+      s_effects.store(0);
+      s_on.store(on);
+   }
    static bool IsOn() { return s_on.load(std::memory_order_relaxed); }
    static std::string Layout();         // JSON; empty until the table has been running for a moment
    static std::vector<uint8_t> State(); // the newest snapshot; empty when there is none
@@ -53,10 +57,18 @@ public:
    // is seen there is, two to a number, the low half first, counted in steps from 1, 0: nothing there. Then the ball.
    static std::vector<uint32_t> Picture();
    static constexpr int PICTURE_HEAD = 20;
-   static void SetEffects(uint32_t effects);
+   static void SetEffects(uint32_t effects); // also before the table is there
    // On an upright screen the table fills the room from top to bottom, shares of the height. At any time; 0: as it is.
    static void SetRoom(float top, float bottom);
-   static int BallNumber(); // the ball being played, as a script without a ROM counts it; 0: none, or not known
+   static int BallNumber(); // the ball being played, as the game or a script without a ROM counts it; 0: none, or not known
+   // Of a game whose memory has no map but that the plugin can ask (SPIKE 1). Must match the PinMAME plugin's PinMAMEScores
+   struct GameScores
+   {
+      int64_t scores[4];
+      int count; // 0: not such a game
+      int ball;  // 0 between games
+   };
+   static GameScores ReadGameScores(); // game thread
 
    // Render thread: the frame Photograph() asked for
    static bool IsCapture(const char *name);
@@ -80,7 +92,7 @@ public:
    void OnHit(const IEditable *part, const HitBall *ball); // a ball hit this part of the table; the ball may be unknown
    float FlipperStrength() const { return (m_effects.load(std::memory_order_relaxed) & WEAK) ? 0.55f : 1.f; }
    unsigned int FlipperAction(unsigned int action, unsigned int other, bool pressed); // the button the script gets
-   bool Holds(unsigned int action, bool pressed); // the script does not get this one
+   bool Holds(unsigned int action, bool pressed, bool flipper); // the script does not get this one
    bool Holding() const { return (m_effects.load(std::memory_order_relaxed) & HOLD) != 0; }
 
 private:
@@ -110,6 +122,7 @@ private:
    void ReadBallNumber();
 
    static std::atomic<bool> s_on;
+   static std::atomic<uint32_t> s_effects;
    static std::atomic<float> s_roomTop, s_roomBottom;
    static std::mutex s_life;            // held while the app reads, so the table cannot close under it
 
@@ -164,7 +177,7 @@ private:
    std::vector<uint32_t> m_down;        // the photo with the flippers down, while the other one is taken
    std::vector<HitFlipper *> m_raised;
    bool m_played = false;               // somebody pressed a button of the game; a ball can hit things without that
-   std::vector<unsigned int> m_held;    // the buttons that were pressed while HOLD was on
+   std::vector<unsigned int> m_held;    // the buttons that are down and that the script did not get
    int m_depths = 0;                    // how often the distances were asked for
    std::vector<uint16_t> m_depth;       // of one photo, see Picture
    int m_depthW = 0, m_depthH = 0;

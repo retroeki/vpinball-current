@@ -86,6 +86,7 @@ const PinmameLib* Spike1PinmameLib(std::string& error)
       missing += std::string(missing.empty() ? "" : ", ") + "Pinmame" #name;
       PINMAME_LIB_FUNCTIONS(PINMAME_LIB_LOAD)
 #undef PINMAME_LIB_LOAD
+      s_spike1.GetSpike1Scores = reinterpret_cast<decltype(s_spike1.GetSpike1Scores)>(sym("PinmameGetSpike1Scores"));
       if (missing.empty())
          loaded = true;
       else

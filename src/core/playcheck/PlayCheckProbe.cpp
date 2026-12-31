@@ -6,6 +6,7 @@
 
 #include "plugins/MsgPluginManager.h"
 #include "core/VPXPluginAPIImpl.h"
+#include "core/versus/VersusLink.h"
 
 #include <algorithm>
 #include <cmath>
@@ -336,6 +337,18 @@ void PlayCheckProbe::Snapshot(const char* tag)
 }
 
 void PlayCheckProbe::Tail(std::string& out)
+{
+   ReadScores(out);
+   // A match can count a game that has no map of its memory, when the plugin knows its scores: written as a script's are
+   if (out.empty() && VersusLink::IsOn())
+   {
+      const VersusLink::GameScores game = VersusLink::ReadGameScores();
+      for (int i = 0; i < game.count && i < 4; i++)
+         out += ',' + std::to_string(game.scores[i]);
+   }
+}
+
+void PlayCheckProbe::ReadScores(std::string& out)
 {
    if (m_scriptOnly)
    {

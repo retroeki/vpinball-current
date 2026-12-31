@@ -3,7 +3,10 @@
 #include "core/stdafx.h"
 
 #include "VersusLink.h"
+#include "VersusButtons.h"
 
+#include "core/VPXPluginAPIImpl.h"
+#include "plugins/MsgPluginManager.h"
 #include "parts/bumper.h"
 #include "parts/kicker.h"
 #include "parts/light.h"
@@ -23,6 +26,7 @@
 
 VersusLink *g_versus = nullptr;
 std::atomic<bool> VersusLink::s_on { false };
+std::atomic<uint32_t> VersusLink::s_effects { 0 };
 std::atomic<float> VersusLink::s_roomTop { 0.f }, VersusLink::s_roomBottom { 1.f };
 std::mutex VersusLink::s_life;
 
@@ -136,6 +140,7 @@ VersusLink::VersusLink(Player *player)
    m_height = std::max(1.f, b.bottom - b.top);
    m_roomTop = s_roomTop.load();
    m_roomBottom = s_roomBottom.load();
+   m_effects.store(s_effects.load());
    player->m_renderer->DisableStaticPrePass(true); // the camera is above the table first, see Look
    PLOGI << "Versus: on, table " << m_width << " x " << m_height;
 }
@@ -194,8 +199,23 @@ void VersusLink::OnPhysicsCycle()
    }
 }
 
+VersusLink::GameScores VersusLink::ReadGameScores()
+{
+   GameScores game {};
+   const MsgPluginAPI &msgApi = MsgPI::MsgPluginManager::GetInstance().GetMsgAPI();
+   const unsigned int id = msgApi.GetMsgID("VPINBALL", "GET_SCORES");
+   msgApi.BroadcastMsg(VPXPluginAPIImpl::GetInstance().GetVPXEndPointId(), id, &game);
+   msgApi.ReleaseMsgID(id);
+   return game;
+}
+
 void VersusLink::ReadBallNumber()
 {
+   if (const GameScores game = ReadGameScores(); game.count > 0)
+   {
+      m_ballNumber.store(game.ball, std::memory_order_relaxed);
+      return;
+   }
    const CodeViewer *const code = m_player->m_ptable->m_pcv;
    if (!code || !code->m_pScript)
       return;
@@ -254,14 +274,14 @@ unsigned int VersusLink::FlipperAction(unsigned int action, unsigned int other, 
    return as;
 }
 
-bool VersusLink::Holds(unsigned int action, bool pressed)
+bool VersusLink::Holds(unsigned int action, bool pressed, bool flipper)
 {
    const InputManager &input = m_player->m_pininput;
-   if (action != input.GetStartActionId() && action != input.GetLaunchBallActionId() && action != input.GetLockbarActionId())
+   if (!flipper && action != input.GetStartActionId() && action != input.GetLaunchBallActionId() && action != input.GetLockbarActionId())
       return false;
    if (pressed)
    {
-      if (!Holding())
+      if (!VersusButtonWaits(flipper, Holding(), m_shoot >= Shoot::BACK, m_photos, m_shoot == Shoot::WAIT))
       {
          m_played = true;
          return false;
@@ -774,6 +794,7 @@ void VersusLink::EndPhoto(bool good, uint32_t ms)
                break;
             }
       PLOGI << "Versus: " << m_raised.size() << " flippers raised, " << (int)lroundf(least * 100.f) << "% up, " << changed << " pixels changed" << (m_played ? ", somebody plays" : "");
+      good = VersusPhotoCounts(m_played, m_light >= 0.f);
    }
    RaiseFlippers(false);
    m_posing = nullptr;
@@ -1178,6 +1199,7 @@ void VersusLink::SetRoom(float top, float bottom)
 void VersusLink::SetEffects(uint32_t effects)
 {
    std::lock_guard<std::mutex> life(s_life);
+   s_effects.store(effects); // the app says HOLD while the table still loads
    if (g_versus)
       g_versus->m_effects.store(effects);
 }

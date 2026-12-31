@@ -369,6 +369,21 @@ static void OnGetNvramRequest(const unsigned int /*msgId*/, void* /*context*/, v
    q->bytesWritten = copyBytes;
 }
 
+// The players' scores and the ball in play of a SPIKE 1 game, whose memory the host has no map of. Stays as it
+// was sent (count 0) for any other game. Must match the host's VersusLink::GameScores.
+struct PinMAMEScores {
+   int64_t scores[4];
+   int count;
+   int ball;              // 0 between games
+};
+static unsigned int getScoresMsgId = 0;
+static void OnGetScoresRequest(const unsigned int /*msgId*/, void* /*context*/, void* msgData)
+{
+   PinMAMEScores* const q = static_cast<PinMAMEScores*>(msgData);
+   if (q == nullptr || controller == nullptr || g_pinmame.GetSpike1Scores == nullptr) return;
+   q->count = g_pinmame.GetSpike1Scores(q->scores, 4, &q->ball);
+}
+
 // Host-side direct switch write (mirrors the GET_NVRAM pattern). Lets the
 // host (VPinballLib) drive a PinMAME switch as a level signal — used by the
 // in-game coin-door latch so tables with toggleKeyCoinDoor=False (real-cabinet
@@ -754,6 +769,9 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginLoad(const uint32_t sessionId, const Msg
    getNvramMsgId = msgApi->GetMsgID("VPINBALL", "GET_NVRAM");
    msgApi->SubscribeMsg(endpointId, getNvramMsgId, &OnGetNvramRequest, nullptr);
 
+   getScoresMsgId = msgApi->GetMsgID("VPINBALL", "GET_SCORES");
+   msgApi->SubscribeMsg(endpointId, getScoresMsgId, &OnGetScoresRequest, nullptr);
+
    // Host-side direct switch write subscription (used by the in-game coin-door
    // latch in com.retroeki.pinball — see project memory
    // "coin-door-key-mode-mismatch").
@@ -784,6 +802,12 @@ MSGPI_EXPORT void MSGPIAPI PinMAMEPluginUnload()
       msgApi->UnsubscribeMsg(getNvramMsgId, &OnGetNvramRequest);
       msgApi->ReleaseMsgID(getNvramMsgId);
       getNvramMsgId = 0;
+   }
+
+   if (getScoresMsgId != 0) {
+      msgApi->UnsubscribeMsg(getScoresMsgId, &OnGetScoresRequest);
+      msgApi->ReleaseMsgID(getScoresMsgId);
+      getScoresMsgId = 0;
    }
 
    if (setSwitchMsgId != 0) {

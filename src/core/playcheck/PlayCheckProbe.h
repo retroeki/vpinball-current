@@ -37,6 +37,7 @@ private:
    int FetchNvram(int& isRomTable);
    void Snapshot(const char* tag);
    void Tail(std::string& out);
+   void ReadScores(std::string& out);
    void ReadScriptScores(std::string& out);
    const char* NameOf(int code) const;
    void DrainSwitches();

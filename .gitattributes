@@ -1,1 +1,3 @@
 tests/**/*.sh text eol=lf
+platforms/android-arm64-v8a/pinmame-spike1.sh text eol=lf
+plugins/pinmame/*.patch text eol=lf

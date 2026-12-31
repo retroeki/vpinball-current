@@ -68,6 +68,8 @@ struct PinmameLib
    PINMAME_LIB_FUNCTIONS(PINMAME_LIB_MEMBER)
    PINMAME_LIB_MAIN_ONLY_FUNCTIONS(PINMAME_LIB_MEMBER)
 #undef PINMAME_LIB_MEMBER
+   // Only in the SPIKE 1 library, and not in one built before spike1-scores.patch: null then
+   int (*GetSpike1Scores)(int64_t* scores, int maxScores, int* ball) = nullptr;
 };
 
 // The library in use, libpinmame unless SetPinmameLib chose the other one

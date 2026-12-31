@@ -12,6 +12,7 @@ set -euo pipefail
 
 PINMAME_SPIKE1_SHA=8efd9658d640837e756115aedb728dd23c7f1444
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="$(mkdir -p "$1" && cd "$1" && pwd)"
 TARGET="${2:-android}"
 cd "$WORK"
@@ -22,6 +23,12 @@ fi
 SRC="$WORK/pinmame-${PINMAME_SPIKE1_SHA}"
 cp "$SRC/cmake/libpinmame/CMakeLists.txt" "$SRC/CMakeLists.txt"
 echo 'set_target_properties(pinmame_shared PROPERTIES OUTPUT_NAME pinmame_spike1)' >> "$SRC/CMakeLists.txt"
+
+# PinmameGetSpike1Scores: the players' scores and the ball, for the matches against another player
+if [ ! -f "$SRC/scores.patched" ]; then
+   patch -p1 -d "$SRC" < "$HERE/../../plugins/pinmame/spike1-scores.patch"
+   touch "$SRC/scores.patched"
+fi
 
 # Only the SPIKE 1 games stay in the list of drivers: the linker then drops everything that they do not use
 [ -f "$SRC/driver.c.orig" ] || cp "$SRC/src/wpc/driver.c" "$SRC/driver.c.orig"
