@@ -15,6 +15,7 @@
 #include "core/VPXPluginAPIImpl.h"
 #include "core/replay/ReplayGhost.h"
 #include "core/replay/ReplayPlayer.h"
+#include "core/versus/VersusLink.h"
 
 #include "imgui/imgui.h"
 #include "imgui/imgui_impl_sdl3.h"
@@ -376,8 +377,9 @@ void LiveUI::RenderUI()
    // Display notification overlays except when script has an unaligned rotation
    m_notificationOverlay.Update(m_showNotifications, m_overlayFont);
 
-   // Display performance overlays
-   m_perfUI.Update();
+   // Display performance overlays, but not in the photo of this table that the opponent of a versus match gets
+   if (g_versus == nullptr || !g_versus->Photographing())
+      m_perfUI.Update();
 
    ImGui::PopFont();
 

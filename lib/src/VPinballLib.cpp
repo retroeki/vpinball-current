@@ -1930,6 +1930,10 @@ VPINBALL_STATUS VPinballLib::CaptureScoreView()
       RenderTarget* const bb = g_pplayer->m_renderer->GetBackBufferTexture();
       const int bbW = bb ? bb->GetWidth() : containerWnd->GetPixelWidth();
       const int bbH = bb ? bb->GetHeight() : containerWnd->GetPixelHeight();
+      if (containerWnd->GetWidth() <= 0 || containerWnd->GetHeight() <= 0) {
+         PLOGE << "[DMDCapture] the window has no size — capture skipped";
+         return;
+      }
       const float displayScaleX = static_cast<float>(containerWnd->GetPixelWidth()) / static_cast<float>(containerWnd->GetWidth());
       const float displayScaleY = static_cast<float>(containerWnd->GetPixelHeight()) / static_cast<float>(containerWnd->GetHeight());
 
@@ -2023,8 +2027,8 @@ void VPinballLib::DeliverScoreViewCapture(const uint32_t* framePixels, uint32_t 
    // Clamp crop rect to frame bounds
    if (cx < 0) cx = 0;
    if (cy < 0) cy = 0;
-   if (cx + cw > (int)frameWidth) cw = (int)frameWidth - cx;
-   if (cy + ch > (int)frameHeight) ch = (int)frameHeight - cy;
+   if (cw > (int)frameWidth - cx) cw = (int)frameWidth - cx; // cx + cw can be more than an int holds
+   if (ch > (int)frameHeight - cy) ch = (int)frameHeight - cy;
 
    if (cw <= 0 || ch <= 0)
    {
